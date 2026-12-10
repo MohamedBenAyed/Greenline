@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build engine + extension (VSIX)
+        run: ./build.sh
+
+      - name: Run the sample's tests
+        run: dotnet test samples/Calculator/tests/Calculator.Tests --nologo
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulse-vsix
+          path: pulse-*.vsix
+
+      - name: Attach VSIX to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" pulse-*.vsix --clobber

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Loaded inside the test host process (via DOTNET_STARTUP_HOOKS).
+    netstandard2.0 so it loads into any .NET (Core) 3.0+ test host.
+    Must have NO dependencies.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <RootNamespace>Pulse.Runtime</RootNamespace>
+  </PropertyGroup>
+
+</Project>

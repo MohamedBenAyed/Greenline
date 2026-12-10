@@ -1,0 +1,74 @@
+// Messages exchanged with Pulse.Engine (one JSON object per line on stdin/stdout).
+
+export type Outcome = 'passed' | 'failed' | 'skipped' | 'error' | null;
+
+export interface TestDto {
+  id: string;
+  label: string;
+  className: string;
+  project: string;
+  file?: string;
+  line?: number; // 1-based
+  outcome?: Outcome;
+  durationMs?: number;
+  message?: string;
+  stack?: string;
+  output?: string;
+}
+
+export interface CoverageFileDto {
+  path: string;
+  /** [line (1-based), indexes into coverage.testIds] */
+  covered: [number, number[]][];
+  uncovered: number[];
+}
+
+export interface StateMessage {
+  type: 'state';
+  ranIds: string[];
+  tests: TestDto[];
+  coverage: { testIds: string[]; files: CoverageFileDto[] };
+}
+
+export interface StatusMessage {
+  type: 'status';
+  state: 'starting' | 'syncing' | 'building' | 'buildFailed' | 'instrumenting' | 'running' | 'idle' | 'paused' | 'error';
+  message?: string;
+}
+
+export interface BuildFailedMessage {
+  type: 'buildFailed';
+  errors: { file: string; line: number; column: number; code: string; message: string }[];
+  output: string;
+}
+
+export interface RunStartedMessage {
+  type: 'runStarted';
+  ids: string[];
+}
+
+export interface LogMessage {
+  type: 'log';
+  message: string;
+}
+
+export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | LogMessage;
+
+export type ClientMessage =
+  | {
+      type: 'init';
+      workspace: string;
+      solution?: string;
+      autoRun: boolean;
+      impactedOnly: boolean;
+      maxParallel: number;
+      debounceMs: number;
+      dotnetPath: string;
+      shadowRoot?: string;
+    }
+  | { type: 'changed' }
+  | { type: 'runAll' }
+  | { type: 'runTests'; ids: string[] }
+  | { type: 'setAutoRun'; value: boolean }
+  | { type: 'clean' }
+  | { type: 'shutdown' };

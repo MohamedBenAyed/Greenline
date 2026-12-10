@@ -1,0 +1,379 @@
+namespace Pulse.Engine;
+
+/// <summary>
+/// The continuous-testing loop:
+///   change → sync shadow copy → build → instrument → pick tests → run (parallel) → report
+/// </summary>
+public sealed class PulseEngine : IDisposable
+{
+    private sealed class Request
+    {
+        public bool Initial;
+        public bool Force;
+        public bool Changed;
+        public HashSet<string>? Ids;
+    }
+
+    private readonly EngineOptions _options;
+    private readonly Protocol _protocol;
+    private readonly ShadowWorkspace _shadow;
+    private readonly CoverageStore _store;
+    private readonly Instrumenter _instrumenter;
+    private readonly TestRunner _runner;
+    private readonly PathMapper _mapper;
+    private readonly SemaphoreSlim _signal = new(0);
+    private readonly object _gate = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly HashSet<string> _pendingChanges = new(Paths.Comparer);
+
+    private Request _pending = new();
+    private bool _autoRun;
+    private bool _structureDirty = true;
+    private bool _needsBuild = true;
+    private bool _firstRunDone;
+    private ProjectCatalog? _catalog;
+    private Task? _loop;
+
+    public PulseEngine(EngineOptions options, Protocol protocol)
+    {
+        _options = options;
+        _protocol = protocol;
+        _autoRun = options.AutoRun;
+
+        var shadowRoot = options.ResolveShadowRoot();
+        ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot);
+        var stateDirectory = Path.Combine(shadowRoot, "state");
+        _shadow = new ShadowWorkspace(options.WorkspaceRoot, Path.Combine(shadowRoot, "src"));
+        _store = new CoverageStore(Path.Combine(stateDirectory, "points.json"));
+        if (!_store.LoadedFromDisk)
+        {
+            // Instrumented binaries without their point map are useless: start clean.
+            _shadow.Reset();
+        }
+
+        _instrumenter = new Instrumenter(_store);
+        _runner = new TestRunner(options, Path.Combine(stateDirectory, "runs"));
+        _mapper = new PathMapper(_shadow.Root, options.WorkspaceRoot);
+        Log.Write($"Workspace: {options.WorkspaceRoot}");
+        Log.Write($"Shadow copy: {_shadow.Root}");
+    }
+
+    public EngineOptions Options => _options;
+
+    /// <summary>Deletes the shadow copy (build outputs, instrumented binaries, coverage map).</summary>
+    public static void CleanShadowCopy(EngineOptions options) => ShadowRootGuard.Delete(options.ResolveShadowRoot());
+
+    public void Start()
+    {
+        lock (_gate) _pending.Initial = true;
+        _signal.Release();
+        _loop = Task.Run(() => LoopAsync());
+    }
+
+    public void NotifyChanged()
+    {
+        lock (_gate)
+        {
+            _pending.Changed = true;
+            if (!_autoRun) return; // remembered, picked up on resume
+        }
+        _signal.Release();
+    }
+
+    public void RunAll()
+    {
+        lock (_gate) _pending.Force = true;
+        _signal.Release();
+    }
+
+    public void RunTests(IReadOnlyCollection<string> ids)
+    {
+        lock (_gate) (_pending.Ids ??= new HashSet<string>(StringComparer.Ordinal)).UnionWith(ids);
+        _signal.Release();
+    }
+
+    public void SetAutoRun(bool enabled)
+    {
+        lock (_gate)
+        {
+            _autoRun = enabled;
+            if (enabled) _pending.Changed = true;
+        }
+        _protocol.Status(enabled ? "idle" : "paused", enabled ? "Auto-run on" : "Auto-run paused");
+        if (enabled) _signal.Release();
+    }
+
+    private async Task LoopAsync()
+    {
+        var token = _lifetime.Token;
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await _signal.WaitAsync(token);
+                // Debounce: wait until saves stop for a moment.
+                while (await _signal.WaitAsync(_options.DebounceMs, token))
+                {
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            Request request;
+            bool autoRun;
+            lock (_gate)
+            {
+                request = _pending;
+                _pending = new Request();
+                autoRun = _autoRun;
+            }
+
+            try
+            {
+                await RunCycleAsync(request, autoRun, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Write(ex.ToString());
+                _protocol.Status("error", ex.Message);
+            }
+        }
+    }
+
+    private async Task RunCycleAsync(Request request, bool autoRun, CancellationToken ct)
+    {
+        var automatic = (request.Changed || request.Initial) && autoRun;
+
+        _protocol.Status("syncing", request.Initial ? "Copying workspace…" : "Syncing changes…");
+        var changed = await Task.Run(() => _shadow.Sync(), ct);
+        _pendingChanges.UnionWith(changed);
+        if (changed.Any(Paths.IsProjectFile)) _structureDirty = true;
+        if (changed.Any(Paths.IsBuildRelevant)) _needsBuild = true;
+
+        if (!_needsBuild && !request.Force && request.Ids == null && !request.Initial)
+        {
+            _protocol.Status(autoRun ? "idle" : "paused", "Up to date");
+            return;
+        }
+
+        if (_structureDirty || _catalog == null)
+        {
+            _catalog = ProjectCatalog.Load(_shadow.Root, _options.Solution);
+            _protocol.Log($"{_catalog.Projects.Count} project(s), {_catalog.TestProjects.Count()} test project(s)"
+                          + (_catalog.SolutionPath != null ? $", solution {Path.GetFileName(_catalog.SolutionPath)}" : string.Empty));
+        }
+
+        if (!_catalog.TestProjects.Any())
+        {
+            _protocol.Status("idle", "No test project found");
+            return;
+        }
+
+        // ---- Build ----------------------------------------------------------------------
+        _protocol.Status("building", "Building…");
+        var build = await Builder.BuildAsync(_options, _catalog, ct);
+        if (!build.Success)
+        {
+            _needsBuild = true;
+            _protocol.Send(new
+            {
+                type = "buildFailed",
+                errors = build.Errors.Select(e => new { file = _mapper.ToWorkspace(e.File), line = e.Line, column = e.Column, code = e.Code, message = e.Message }),
+                output = _mapper.MapText(build.OutputTail),
+            });
+            _protocol.Status("buildFailed", build.Errors.Count > 0 ? $"Build failed ({build.Errors.Count} error(s))" : "Build failed");
+            return;
+        }
+        _needsBuild = false;
+
+        if (_structureDirty || _catalog.TestProjects.Any(p => p.TargetPath == null))
+        {
+            _protocol.Status("building", "Locating test assemblies…");
+            await _catalog.ResolveTargetPathsAsync(_options, ct);
+            _structureDirty = false;
+        }
+
+        // ---- Instrument + discover --------------------------------------------------------
+        _protocol.Status("instrumenting", "Instrumenting…");
+        var active = new HashSet<int>();
+        foreach (var project in _catalog.TestProjects)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (project.TargetPath is null || !File.Exists(project.TargetPath)) continue;
+            var tests = await Task.Run(() => _instrumenter.ProcessOutputDirectory(project, _catalog.AssemblyNames, active), ct);
+            _store.UpdateDiscovery(project.Name, tests);
+        }
+        _store.ActivePoints = active;
+        _store.Save();
+        SendState(Array.Empty<string>());
+
+        // ---- Select tests ----------------------------------------------------------------
+        var all = _store.Tests.Keys.ToHashSet(StringComparer.Ordinal);
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        if (request.Force)
+        {
+            selected.UnionWith(all);
+        }
+        else
+        {
+            if (request.Ids != null) selected.UnionWith(request.Ids.Where(all.Contains));
+            if (automatic)
+            {
+                selected.UnionWith(!_firstRunDone || !_options.ImpactedOnly ? all : _store.SelectImpacted(_pendingChanges));
+            }
+        }
+
+        if (selected.Count == 0)
+        {
+            if (automatic) _pendingChanges.Clear();
+            _protocol.Status(autoRun ? "idle" : "paused", automatic ? "Up to date — no impacted test" : Summary());
+            return;
+        }
+
+        // ---- Run ------------------------------------------------------------------------
+        _protocol.Send(new { type = "runStarted", ids = selected });
+        _protocol.Status("running", $"Running {selected.Count} test(s)…");
+
+        var work = _catalog.TestProjects
+            .Where(p => p.TargetPath != null)
+            .Select(p =>
+            {
+                var projectTests = _store.TestsOfProject(p.Name).Select(t => t.Id).ToList();
+                var chosen = projectTests.Where(selected.Contains).ToList();
+                return (Project: p, Ids: chosen, Everything: chosen.Count == projectTests.Count);
+            })
+            .Where(w => w.Ids.Count > 0)
+            .ToList();
+
+        var pointCount = _store.PointCount;
+        using var throttle = new SemaphoreSlim(_options.MaxParallel);
+        var outputs = await Task.WhenAll(work.Select(async w =>
+        {
+            await throttle.WaitAsync(ct);
+            try
+            {
+                return await _runner.RunAsync(w.Project, w.Everything ? null : w.Ids, pointCount, ct);
+            }
+            finally
+            {
+                throttle.Release();
+            }
+        }));
+
+        var ran = new List<string>();
+        foreach (var output in outputs) ran.AddRange(_store.ApplyRun(output));
+
+        if (request.Force || automatic)
+        {
+            _pendingChanges.Clear();
+            _firstRunDone = true;
+        }
+
+        SendState(ran);
+        _protocol.Status(autoRun ? "idle" : "paused", Summary());
+    }
+
+    private string Summary()
+    {
+        var tests = _store.Tests.Values;
+        var passed = tests.Count(t => t.Outcome == "passed");
+        var failed = tests.Count(t => t.Outcome is "failed" or "error");
+        var notRun = tests.Count(t => t.Outcome == null);
+        return $"{passed} passed, {failed} failed" + (notRun > 0 ? $", {notRun} not run" : string.Empty);
+    }
+
+    /// <summary>Full snapshot: tests + results + per-line coverage (with the tests covering each line).</summary>
+    private void SendState(IReadOnlyCollection<string> ranIds)
+    {
+        var tests = _store.Tests.Values
+            .OrderBy(t => t.Id, StringComparer.Ordinal)
+            .Select(t => new
+            {
+                id = t.Id,
+                label = t.MethodName,
+                className = t.ClassName,
+                project = t.Project,
+                file = t.File == null ? null : _mapper.ToWorkspace(t.File),
+                line = t.Line,
+                outcome = t.Outcome,
+                durationMs = t.DurationMs,
+                message = t.Message == null ? null : _mapper.MapText(t.Message),
+                stack = t.Stack == null ? null : _mapper.MapText(t.Stack),
+                output = t.Output,
+            })
+            .ToList();
+
+        var testIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var testIds = new List<string>();
+        var covered = new Dictionary<string, SortedDictionary<int, HashSet<int>>>(Paths.Comparer);
+
+        foreach (var (testId, hits) in _store.Coverage)
+        {
+            if (!_store.Tests.ContainsKey(testId)) continue;
+            if (!testIndex.TryGetValue(testId, out var index))
+            {
+                index = testIds.Count;
+                testIds.Add(testId);
+                testIndex[testId] = index;
+            }
+
+            foreach (var pointId in hits)
+            {
+                if (!_store.ActivePoints.Contains(pointId)) continue;
+                var point = _store.GetPoint(pointId);
+                if (point == null) continue;
+                if (!covered.TryGetValue(point.File, out var lines)) covered[point.File] = lines = new SortedDictionary<int, HashSet<int>>();
+                if (!lines.TryGetValue(point.Line, out var set)) lines[point.Line] = set = new HashSet<int>();
+                set.Add(index);
+            }
+        }
+
+        var uncovered = new Dictionary<string, SortedSet<int>>(Paths.Comparer);
+        foreach (var pointId in _store.ActivePoints)
+        {
+            var point = _store.GetPoint(pointId);
+            if (point == null) continue;
+            if (covered.TryGetValue(point.File, out var lines) && lines.ContainsKey(point.Line)) continue;
+            if (!uncovered.TryGetValue(point.File, out var set)) uncovered[point.File] = set = new SortedSet<int>();
+            set.Add(point.Line);
+        }
+
+        var files = covered.Keys.Union(uncovered.Keys, Paths.Comparer)
+            .Select(file => new
+            {
+                path = _mapper.ToWorkspace(file),
+                covered = covered.TryGetValue(file, out var lines)
+                    ? lines.Select(kv => new object[] { kv.Key, kv.Value.OrderBy(i => i).ToArray() }).ToList()
+                    : new List<object[]>(),
+                uncovered = uncovered.TryGetValue(file, out var set) ? set.ToArray() : Array.Empty<int>(),
+            })
+            .ToList();
+
+        _protocol.Send(new
+        {
+            type = "state",
+            ranIds,
+            tests,
+            coverage = new { testIds, files },
+        });
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        try
+        {
+            _loop?.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            // shutting down
+        }
+    }
+}

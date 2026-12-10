@@ -1,0 +1,6 @@
+bin/
+obj/
+extension/out/
+extension/engine/
+extension/node_modules/
+*.vsix

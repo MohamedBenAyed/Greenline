@@ -1,0 +1,233 @@
+{
+  "name": "pulse",
+  "displayName": "Pulse – Continuous Testing for .NET",
+  "description": "Continuous unit testing for .NET developers in VS Code: runs impacted tests on save, shows per-line coverage and which tests cover each line.",
+  "version": "0.1.0",
+  "publisher": "mohamedbenayed",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MohamedBenAyed/Pulse.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Testing"
+  ],
+  "keywords": [
+    "dotnet",
+    "csharp",
+    "continuous testing",
+    "coverage",
+    "ncrunch"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Pulse builds and runs the workspace's code and tests, so it only runs in trusted workspaces."
+    },
+    "virtualWorkspaces": false
+  },
+  "activationEvents": [
+    "workspaceContains:**/*.csproj",
+    "workspaceContains:**/*.fsproj",
+    "workspaceContains:**/*.sln",
+    "workspaceContains:**/*.slnx"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "pulse.start",
+        "title": "Start engine",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.stop",
+        "title": "Stop engine",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.restart",
+        "title": "Restart engine",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.runAll",
+        "title": "Run all tests",
+        "category": "Pulse",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "pulse.toggleAutoRun",
+        "title": "Pause / resume automatic runs",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.toggleCoverage",
+        "title": "Show / hide coverage markers",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.showCoveringTests",
+        "title": "Show tests covering this line",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.runCoveringTests",
+        "title": "Run tests covering this line",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.showOutput",
+        "title": "Show output",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.cleanShadowCopy",
+        "title": "Clean shadow copy and restart",
+        "category": "Pulse"
+      },
+      {
+        "command": "pulse.menu",
+        "title": "Menu",
+        "category": "Pulse"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "pulse.showCoveringTests",
+          "when": "editorLangId == csharp || editorLangId == fsharp",
+          "group": "pulse@1"
+        },
+        {
+          "command": "pulse.runCoveringTests",
+          "when": "editorLangId == csharp || editorLangId == fsharp",
+          "group": "pulse@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "pulse.menu",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "pulse.showCoveringTests",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "pulse.runAll",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r"
+      }
+    ],
+    "configuration": {
+      "title": "Pulse",
+      "properties": {
+        "pulse.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the engine automatically when a .NET workspace opens."
+        },
+        "pulse.autoRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Build and run tests automatically when files are saved."
+        },
+        "pulse.runImpactedOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "After the first full run, only run tests impacted by the change (based on per-test coverage). Failing and new tests always run."
+        },
+        "pulse.solution": {
+          "type": "string",
+          "default": "",
+          "description": "Solution to build (relative to the workspace). Empty = first .sln/.slnx at the root, or each test project."
+        },
+        "pulse.maxParallelProjects": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 16,
+          "description": "How many test projects run at the same time."
+        },
+        "pulse.debounceMs": {
+          "type": "number",
+          "default": 600,
+          "description": "Wait this long after the last save before building."
+        },
+        "pulse.dotnetPath": {
+          "type": "string",
+          "default": "dotnet",
+          "description": "Path to the dotnet executable. Machine setting: cannot be set by a workspace.",
+          "scope": "machine"
+        },
+        "pulse.enginePath": {
+          "type": "string",
+          "default": "",
+          "description": "Override the path of Pulse.Engine.dll (for engine development). Machine setting: cannot be set by a workspace.",
+          "scope": "machine"
+        },
+        "pulse.shadowRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Folder used for the shadow copy. Empty = system temp folder. Machine setting: cannot be set by a workspace.",
+          "scope": "machine"
+        },
+        "pulse.showUncovered": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mark lines that no test executes."
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "pulse.coveredPassing",
+        "description": "Line covered by passing tests",
+        "defaults": {
+          "dark": "#3fb950",
+          "light": "#1a7f37",
+          "highContrast": "#3fb950"
+        }
+      },
+      {
+        "id": "pulse.coveredFailing",
+        "description": "Line covered by at least one failing test",
+        "defaults": {
+          "dark": "#f85149",
+          "light": "#cf222e",
+          "highContrast": "#f85149"
+        }
+      },
+      {
+        "id": "pulse.uncovered",
+        "description": "Line not covered by any test",
+        "defaults": {
+          "dark": "#8b949e",
+          "light": "#57606a",
+          "highContrast": "#ffffff"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.6.0"
+  }
+}
