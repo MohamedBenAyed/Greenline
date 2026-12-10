@@ -3,7 +3,7 @@ import * as readline from 'readline';
 import * as vscode from 'vscode';
 import { ClientMessage, EngineMessage } from './protocol';
 
-/** Spawns `dotnet Pulse.Engine.dll` and exchanges JSON lines with it. */
+/** Spawns `dotnet Greenline.Engine.dll` and exchanges JSON lines with it. */
 export class EngineClient implements vscode.Disposable {
   private readonly process: ChildProcess;
   private readonly messages = new vscode.EventEmitter<EngineMessage>();
@@ -36,12 +36,12 @@ export class EngineClient implements vscode.Disposable {
     this.process.stderr!.on('data', (chunk: string) => this.output.append(chunk));
 
     this.process.on('error', (err) => {
-      this.output.appendLine(`[Pulse] Could not start engine: ${err.message}`);
+      this.output.appendLine(`[Greenline] Could not start engine: ${err.message}`);
       this.exits.fire(null);
     });
     this.process.on('exit', (code) => {
       if (!this.disposed) {
-        this.output.appendLine(`[Pulse] Engine exited with code ${code}`);
+        this.output.appendLine(`[Greenline] Engine exited with code ${code}`);
       }
       this.exits.fire(code);
     });

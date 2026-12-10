@@ -1,13 +1,13 @@
 {
-  "name": "pulse",
-  "displayName": "Pulse – Continuous Testing for .NET",
+  "name": "greenline",
+  "displayName": "Greenline – Continuous Testing for .NET",
   "description": "Continuous unit testing for .NET in VS Code.",
   "version": "0.1.0",
   "publisher": "mohamedbenayed",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/MohamedBenAyed/Pulse.git"
+    "url": "https://github.com/MohamedBenAyed/Greenline.git"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -25,7 +25,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "Pulse builds and runs the workspace's code and tests, so it only runs in trusted workspaces."
+      "description": "Greenline builds and runs the workspace's code and tests, so it only runs in trusted workspaces."
     },
     "virtualWorkspaces": false
   },
@@ -39,149 +39,149 @@
   "contributes": {
     "commands": [
       {
-        "command": "pulse.start",
+        "command": "greenline.start",
         "title": "Start engine",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.stop",
+        "command": "greenline.stop",
         "title": "Stop engine",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.restart",
+        "command": "greenline.restart",
         "title": "Restart engine",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.runAll",
+        "command": "greenline.runAll",
         "title": "Run all tests",
-        "category": "Pulse",
+        "category": "Greenline",
         "icon": "$(run-all)"
       },
       {
-        "command": "pulse.toggleAutoRun",
+        "command": "greenline.toggleAutoRun",
         "title": "Pause / resume automatic runs",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.toggleCoverage",
+        "command": "greenline.toggleCoverage",
         "title": "Show / hide coverage markers",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.showCoveringTests",
+        "command": "greenline.showCoveringTests",
         "title": "Show tests covering this line",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.runCoveringTests",
+        "command": "greenline.runCoveringTests",
         "title": "Run tests covering this line",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.showOutput",
+        "command": "greenline.showOutput",
         "title": "Show output",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.cleanShadowCopy",
+        "command": "greenline.cleanShadowCopy",
         "title": "Clean shadow copy and restart",
-        "category": "Pulse"
+        "category": "Greenline"
       },
       {
-        "command": "pulse.menu",
+        "command": "greenline.menu",
         "title": "Menu",
-        "category": "Pulse"
+        "category": "Greenline"
       }
     ],
     "menus": {
       "editor/context": [
         {
-          "command": "pulse.showCoveringTests",
+          "command": "greenline.showCoveringTests",
           "when": "editorLangId == csharp || editorLangId == fsharp",
-          "group": "pulse@1"
+          "group": "greenline@1"
         },
         {
-          "command": "pulse.runCoveringTests",
+          "command": "greenline.runCoveringTests",
           "when": "editorLangId == csharp || editorLangId == fsharp",
-          "group": "pulse@2"
+          "group": "greenline@2"
         }
       ],
       "commandPalette": [
         {
-          "command": "pulse.menu",
+          "command": "greenline.menu",
           "when": "false"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "pulse.showCoveringTests",
+        "command": "greenline.showCoveringTests",
         "key": "ctrl+alt+t",
         "mac": "cmd+alt+t",
         "when": "editorTextFocus"
       },
       {
-        "command": "pulse.runAll",
+        "command": "greenline.runAll",
         "key": "ctrl+alt+r",
         "mac": "cmd+alt+r"
       }
     ],
     "configuration": {
-      "title": "Pulse",
+      "title": "Greenline",
       "properties": {
-        "pulse.autoStart": {
+        "greenline.autoStart": {
           "type": "boolean",
           "default": true,
           "description": "Start the engine automatically when a .NET workspace opens."
         },
-        "pulse.autoRun": {
+        "greenline.autoRun": {
           "type": "boolean",
           "default": true,
           "description": "Build and run tests automatically when files are saved."
         },
-        "pulse.runImpactedOnly": {
+        "greenline.runImpactedOnly": {
           "type": "boolean",
           "default": true,
           "description": "After the first full run, only run tests impacted by the change (based on per-test coverage). Failing and new tests always run."
         },
-        "pulse.solution": {
+        "greenline.solution": {
           "type": "string",
           "default": "",
           "description": "Solution to build (relative to the workspace). Empty = first .sln/.slnx at the root, or each test project."
         },
-        "pulse.maxParallelProjects": {
+        "greenline.maxParallelProjects": {
           "type": "number",
           "default": 2,
           "minimum": 1,
           "maximum": 16,
           "description": "How many test projects run at the same time."
         },
-        "pulse.debounceMs": {
+        "greenline.debounceMs": {
           "type": "number",
           "default": 600,
           "description": "Wait this long after the last save before building."
         },
-        "pulse.dotnetPath": {
+        "greenline.dotnetPath": {
           "type": "string",
           "default": "dotnet",
           "description": "Path to the dotnet executable. Machine setting: cannot be set by a workspace.",
           "scope": "machine"
         },
-        "pulse.enginePath": {
+        "greenline.enginePath": {
           "type": "string",
           "default": "",
-          "description": "Override the path of Pulse.Engine.dll (for engine development). Machine setting: cannot be set by a workspace.",
+          "description": "Override the path of Greenline.Engine.dll (for engine development). Machine setting: cannot be set by a workspace.",
           "scope": "machine"
         },
-        "pulse.shadowRoot": {
+        "greenline.shadowRoot": {
           "type": "string",
           "default": "",
           "description": "Folder used for the shadow copy. Empty = system temp folder. Machine setting: cannot be set by a workspace.",
           "scope": "machine"
         },
-        "pulse.showUncovered": {
+        "greenline.showUncovered": {
           "type": "boolean",
           "default": true,
           "description": "Mark lines that no test executes."
@@ -190,7 +190,7 @@
     },
     "colors": [
       {
-        "id": "pulse.coveredPassing",
+        "id": "greenline.coveredPassing",
         "description": "Line covered by passing tests",
         "defaults": {
           "dark": "#3fb950",
@@ -199,7 +199,7 @@
         }
       },
       {
-        "id": "pulse.coveredFailing",
+        "id": "greenline.coveredFailing",
         "description": "Line covered by at least one failing test",
         "defaults": {
           "dark": "#f85149",
@@ -208,7 +208,7 @@
         }
       },
       {
-        "id": "pulse.uncovered",
+        "id": "greenline.uncovered",
         "description": "Line not covered by any test",
         "defaults": {
           "dark": "#8b949e",

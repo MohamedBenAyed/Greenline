@@ -1,10 +1,10 @@
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 /// <summary>
 /// The continuous-testing loop:
 ///   change → sync shadow copy → build → instrument → pick tests → run (parallel) → report
 /// </summary>
-public sealed class PulseEngine : IDisposable
+public sealed class GreenlineEngine : IDisposable
 {
     private sealed class Request
     {
@@ -34,7 +34,7 @@ public sealed class PulseEngine : IDisposable
     private ProjectCatalog? _catalog;
     private Task? _loop;
 
-    public PulseEngine(EngineOptions options, Protocol protocol)
+    public GreenlineEngine(EngineOptions options, Protocol protocol)
     {
         _options = options;
         _protocol = protocol;

@@ -8,4 +8,4 @@ First release.
 - Gutter coverage markers and per-test coverage (hover, `Ctrl+Alt+T`).
 - Impacted-tests-only runs; test projects run in parallel.
 - Test Explorer integration, build errors in the Problems view, status bar menu.
-- Security: Workspace Trust, machine-scoped path settings, guarded shadow copy folder, hover links limited to Pulse commands, **Pulse: Clean shadow copy and restart** command.
+- Security: Workspace Trust, machine-scoped path settings, guarded shadow copy folder, hover links limited to Greenline commands, **Greenline: Clean shadow copy and restart** command.

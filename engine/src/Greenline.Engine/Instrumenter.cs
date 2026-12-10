@@ -2,7 +2,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Mono.Cecil.Rocks;
 
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 /// <summary>
 /// Rewrites assemblies with Mono.Cecil:
@@ -12,10 +12,10 @@ namespace Pulse.Engine;
 /// </summary>
 public sealed class Instrumenter
 {
-    public const string RuntimeAssemblyName = "Pulse.Runtime";
-    private const string TrackerNamespace = "Pulse.Runtime";
+    public const string RuntimeAssemblyName = "Greenline.Runtime";
+    private const string TrackerNamespace = "Greenline.Runtime";
     private const string TrackerName = "Tracker";
-    private const string MarkerTypeName = "<PulseInstrumented>";
+    private const string MarkerTypeName = "<GreenlineInstrumented>";
 
     private static readonly HashSet<string> TestAttributeNames = new(StringComparer.Ordinal)
     {
@@ -143,7 +143,7 @@ public sealed class Instrumenter
 
                 // Write to a temporary folder by FILE NAME: Cecil then picks the right symbol writer
                 // (portable or embedded PDB). Writing symbols to a Stream is not supported by its default provider.
-                var tempDirectory = Path.Combine(Path.GetTempPath(), "pulse-cecil", Guid.NewGuid().ToString("N"));
+                var tempDirectory = Path.Combine(Path.GetTempPath(), "greenline-cecil", Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(tempDirectory);
                 try
                 {

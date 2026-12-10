@@ -13,13 +13,13 @@ const IGNORED = /[\\/](bin|obj|\.git|\.vs|node_modules|TestResults)[\\/]/i;
 let client: EngineClient | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
-  const output = vscode.window.createOutputChannel('Pulse');
+  const output = vscode.window.createOutputChannel('Greenline');
   const model = new Model();
-  const controller = vscode.tests.createTestController('pulse', 'Pulse');
+  const controller = vscode.tests.createTestController('greenline', 'Greenline');
   const tree = new TestTree(controller, model);
   const decorations = new CoverageDecorations(context, model);
   const status = new StatusBar(model);
-  const diagnostics = vscode.languages.createDiagnosticCollection('pulse');
+  const diagnostics = vscode.languages.createDiagnosticCollection('greenline');
   let autoRun = config().get<boolean>('autoRun', true);
 
   context.subscriptions.push(output, controller, tree, decorations, status, diagnostics);
@@ -32,22 +32,22 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     if (!folder) {
-      vscode.window.showWarningMessage('Pulse: open a folder containing a .NET solution first.');
+      vscode.window.showWarningMessage('Greenline: open a folder containing a .NET solution first.');
       return;
     }
 
     const cfg = config();
-    const engineDll = cfg.get<string>('enginePath') || context.asAbsolutePath('engine/Pulse.Engine.dll');
+    const engineDll = cfg.get<string>('enginePath') || context.asAbsolutePath('engine/Greenline.Engine.dll');
     if (!fs.existsSync(engineDll)) {
       status.setStopped('Engine not built');
       vscode.window.showErrorMessage(
-        `Pulse: engine not found at ${engineDll}. Run build.ps1 / build.sh in the Pulse folder (it publishes the engine into extension/engine).`,
+        `Greenline: engine not found at ${engineDll}. Run build.ps1 / build.sh in the Greenline folder (it publishes the engine into extension/engine).`,
       );
       return;
     }
 
     const dotnet = cfg.get<string>('dotnetPath') || 'dotnet';
-    output.appendLine(`[Pulse] Starting ${dotnet} ${engineDll}`);
+    output.appendLine(`[Greenline] Starting ${dotnet} ${engineDll}`);
     const engine = new EngineClient(dotnet, engineDll, output);
     client = engine;
 
@@ -105,11 +105,11 @@ export function activate(context: vscode.ExtensionContext): void {
         for (const e of message.errors) {
           const d = new vscode.Diagnostic(
             new vscode.Range(Math.max(0, e.line - 1), Math.max(0, e.column - 1), Math.max(0, e.line - 1), Math.max(0, e.column - 1) + 1),
-            `${e.message} (Pulse build)`,
+            `${e.message} (Greenline build)`,
             vscode.DiagnosticSeverity.Error,
           );
           d.code = e.code;
-          d.source = 'Pulse';
+          d.source = 'Greenline';
           const list = byFile.get(e.file) ?? [];
           list.push(d);
           byFile.set(e.file, list);
@@ -143,7 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // ---- Test Explorer run profile --------------------------------------------------------
   controller.createRunProfile(
-    'Run (Pulse)',
+    'Run (Greenline)',
     vscode.TestRunProfileKind.Run,
     (request) => {
       if (!client) {
@@ -168,7 +168,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const goToTest = async (id: string) => {
     const test = model.tests.get(id);
     if (!test?.file) {
-      vscode.window.showInformationMessage(`Pulse: no source location for ${id}`);
+      vscode.window.showInformationMessage(`Greenline: no source location for ${id}`);
       return;
     }
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(test.file));
@@ -185,43 +185,43 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('pulse.start', start),
-    vscode.commands.registerCommand('pulse.stop', stop),
-    vscode.commands.registerCommand('pulse.restart', () => {
+    vscode.commands.registerCommand('greenline.start', start),
+    vscode.commands.registerCommand('greenline.stop', stop),
+    vscode.commands.registerCommand('greenline.restart', () => {
       stop();
       model.clear();
       setTimeout(start, 500);
     }),
-    vscode.commands.registerCommand('pulse.cleanShadowCopy', () => {
+    vscode.commands.registerCommand('greenline.cleanShadowCopy', () => {
       if (!client) {
-        vscode.window.showInformationMessage('Pulse: start the engine first.');
+        vscode.window.showInformationMessage('Greenline: start the engine first.');
         return;
       }
       model.clear();
       client.send({ type: 'clean' });
     }),
-    vscode.commands.registerCommand('pulse.runAll', () => {
+    vscode.commands.registerCommand('greenline.runAll', () => {
       if (!client) {
         start();
       }
       client?.send({ type: 'runAll' });
     }),
-    vscode.commands.registerCommand('pulse.runTest', (id: string) => client?.send({ type: 'runTests', ids: [id] })),
-    vscode.commands.registerCommand('pulse.goToTest', (id: string) => goToTest(id)),
-    vscode.commands.registerCommand('pulse.toggleAutoRun', () => {
+    vscode.commands.registerCommand('greenline.runTest', (id: string) => client?.send({ type: 'runTests', ids: [id] })),
+    vscode.commands.registerCommand('greenline.goToTest', (id: string) => goToTest(id)),
+    vscode.commands.registerCommand('greenline.toggleAutoRun', () => {
       autoRun = !autoRun;
       client?.send({ type: 'setAutoRun', value: autoRun });
-      vscode.window.setStatusBarMessage(`Pulse: automatic runs ${autoRun ? 'on' : 'paused'}`, 3000);
+      vscode.window.setStatusBarMessage(`Greenline: automatic runs ${autoRun ? 'on' : 'paused'}`, 3000);
     }),
-    vscode.commands.registerCommand('pulse.toggleCoverage', () => {
+    vscode.commands.registerCommand('greenline.toggleCoverage', () => {
       const visible = decorations.toggle();
-      vscode.window.setStatusBarMessage(`Pulse: coverage markers ${visible ? 'shown' : 'hidden'}`, 3000);
+      vscode.window.setStatusBarMessage(`Greenline: coverage markers ${visible ? 'shown' : 'hidden'}`, 3000);
     }),
-    vscode.commands.registerCommand('pulse.showOutput', () => output.show(true)),
-    vscode.commands.registerCommand('pulse.showCoveringTests', async () => {
+    vscode.commands.registerCommand('greenline.showOutput', () => output.show(true)),
+    vscode.commands.registerCommand('greenline.showCoveringTests', async () => {
       const tests = testsUnderCursor();
       if (!tests?.length) {
-        vscode.window.showInformationMessage('Pulse: no test covers this line.');
+        vscode.window.showInformationMessage('Greenline: no test covers this line.');
         return;
       }
       const picked = await vscode.window.showQuickPick(
@@ -237,30 +237,30 @@ export function activate(context: vscode.ExtensionContext): void {
         await goToTest(picked.id);
       }
     }),
-    vscode.commands.registerCommand('pulse.runCoveringTests', () => {
+    vscode.commands.registerCommand('greenline.runCoveringTests', () => {
       const tests = testsUnderCursor();
       if (!tests?.length) {
-        vscode.window.showInformationMessage('Pulse: no test covers this line.');
+        vscode.window.showInformationMessage('Greenline: no test covers this line.');
         return;
       }
       client?.send({ type: 'runTests', ids: tests.map((t) => t.id) });
     }),
-    vscode.commands.registerCommand('pulse.menu', async () => {
+    vscode.commands.registerCommand('greenline.menu', async () => {
       const items: (vscode.QuickPickItem & { command: string })[] = client
         ? [
-            { label: '$(run-all) Run all tests', command: 'pulse.runAll' },
-            { label: autoRun ? '$(debug-pause) Pause automatic runs' : '$(play) Resume automatic runs', command: 'pulse.toggleAutoRun' },
-            { label: '$(eye) Show / hide coverage markers', command: 'pulse.toggleCoverage' },
-            { label: '$(output) Show output', command: 'pulse.showOutput' },
-            { label: '$(debug-restart) Restart engine', command: 'pulse.restart' },
-            { label: '$(trash) Clean shadow copy and restart', command: 'pulse.cleanShadowCopy' },
-            { label: '$(debug-stop) Stop engine', command: 'pulse.stop' },
+            { label: '$(run-all) Run all tests', command: 'greenline.runAll' },
+            { label: autoRun ? '$(debug-pause) Pause automatic runs' : '$(play) Resume automatic runs', command: 'greenline.toggleAutoRun' },
+            { label: '$(eye) Show / hide coverage markers', command: 'greenline.toggleCoverage' },
+            { label: '$(output) Show output', command: 'greenline.showOutput' },
+            { label: '$(debug-restart) Restart engine', command: 'greenline.restart' },
+            { label: '$(trash) Clean shadow copy and restart', command: 'greenline.cleanShadowCopy' },
+            { label: '$(debug-stop) Stop engine', command: 'greenline.stop' },
           ]
         : [
-            { label: '$(play) Start engine', command: 'pulse.start' },
-            { label: '$(output) Show output', command: 'pulse.showOutput' },
+            { label: '$(play) Start engine', command: 'greenline.start' },
+            { label: '$(output) Show output', command: 'greenline.showOutput' },
           ];
-      const picked = await vscode.window.showQuickPick(items, { title: 'Pulse' });
+      const picked = await vscode.window.showQuickPick(items, { title: 'Greenline' });
       if (picked) {
         await vscode.commands.executeCommand(picked.command);
       }
@@ -269,12 +269,12 @@ export function activate(context: vscode.ExtensionContext): void {
       if (
         client &&
         ['solution', 'runImpactedOnly', 'maxParallelProjects', 'debounceMs', 'dotnetPath', 'enginePath', 'shadowRoot'].some((k) =>
-          e.affectsConfiguration(`pulse.${k}`),
+          e.affectsConfiguration(`greenline.${k}`),
         )
       ) {
-        vscode.window.showInformationMessage('Pulse settings changed.', 'Restart engine').then((choice) => {
+        vscode.window.showInformationMessage('Greenline settings changed.', 'Restart engine').then((choice) => {
           if (choice) {
-            vscode.commands.executeCommand('pulse.restart');
+            vscode.commands.executeCommand('greenline.restart');
           }
         });
       }
@@ -285,7 +285,7 @@ export function activate(context: vscode.ExtensionContext): void {
   if (config().get<boolean>('autoStart', true)) {
     start();
   } else {
-    status.setStopped('Not started (pulse.autoStart is off)');
+    status.setStopped('Not started (greenline.autoStart is off)');
   }
 }
 
@@ -295,7 +295,7 @@ export function deactivate(): void {
 }
 
 function config(): vscode.WorkspaceConfiguration {
-  return vscode.workspace.getConfiguration('pulse');
+  return vscode.workspace.getConfiguration('greenline');
 }
 
 function icon(t: TestDto): string {

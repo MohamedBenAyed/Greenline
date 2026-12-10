@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <RootNamespace>Pulse.Engine</RootNamespace>
+    <RootNamespace>Greenline.Engine</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
@@ -18,7 +18,7 @@
 
   <ItemGroup>
     <!-- Copied next to the engine; injected into test hosts as a startup hook. -->
-    <ProjectReference Include="..\Pulse.Runtime\Pulse.Runtime.csproj" />
+    <ProjectReference Include="..\Greenline.Runtime\Greenline.Runtime.csproj" />
   </ItemGroup>
 
 </Project>

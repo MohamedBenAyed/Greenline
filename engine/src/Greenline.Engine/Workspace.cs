@@ -2,13 +2,13 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 public static class FileWalker
 {
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        "bin", "obj", ".git", ".vs", ".vscode", ".idea", "node_modules", "TestResults", ".pulse", "artifacts",
+        "bin", "obj", ".git", ".vs", ".vscode", ".idea", "node_modules", "TestResults", ".greenline", "artifacts",
     };
 
     public static IEnumerable<string> EnumerateFiles(string root, string searchPattern = "*")
@@ -49,13 +49,13 @@ public static class FileWalker
 }
 
 /// <summary>
-/// Protects the shadow copy folder: Pulse only ever writes into, or deletes, a folder it created itself
+/// Protects the shadow copy folder: Greenline only ever writes into, or deletes, a folder it created itself
 /// (marked with <see cref="MarkerFileName"/>), never a drive root and never a folder overlapping the workspace.
 /// On Linux/macOS the folder is created readable by the current user only.
 /// </summary>
 public static class ShadowRootGuard
 {
-    public const string MarkerFileName = ".pulse-shadow";
+    public const string MarkerFileName = ".greenline-shadow";
 
     public static void Prepare(string shadowRoot, string workspaceRoot)
     {
@@ -74,7 +74,7 @@ public static class ShadowRootGuard
             if (!File.Exists(marker) && Directory.EnumerateFileSystemEntries(root).Any())
             {
                 throw new InvalidOperationException(
-                    $"Refusing to use '{root}' as shadow copy folder: it is not empty and was not created by Pulse.");
+                    $"Refusing to use '{root}' as shadow copy folder: it is not empty and was not created by Greenline.");
             }
         }
         else if (OperatingSystem.IsWindows())
@@ -88,13 +88,13 @@ public static class ShadowRootGuard
 
         if (!File.Exists(marker))
         {
-            File.WriteAllText(marker, "Created by the Pulse VS Code extension (shadow copy). Safe to delete.");
+            File.WriteAllText(marker, "Created by the Greenline VS Code extension (shadow copy). Safe to delete.");
         }
     }
 
     public static bool IsOwned(string root) => File.Exists(Path.Combine(root, MarkerFileName));
 
-    /// <summary>Deletes the whole shadow copy, only if Pulse created it.</summary>
+    /// <summary>Deletes the whole shadow copy, only if Greenline created it.</summary>
     public static void Delete(string shadowRoot)
     {
         var root = Path.GetFullPath(shadowRoot);

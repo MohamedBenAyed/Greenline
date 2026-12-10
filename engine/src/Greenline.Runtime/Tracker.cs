@@ -5,14 +5,14 @@ using System.IO;
 using System.Text;
 using System.Threading;
 
-namespace Pulse.Runtime
+namespace Greenline.Runtime
 {
     /// <summary>
     /// Called by instrumented code. Records which coverage points each test executes.
     ///   Hit(id)          : injected before every sequence point (one "line" of code)
     ///   EnterTest(name)  : injected at the start of every test method
     ///
-    /// Hits are APPENDED to $PULSE_HITS_DIR/hits-{pid}.txt as "testId\tid,id,id" lines:
+    /// Hits are APPENDED to $GREENLINE_HITS_DIR/hits-{pid}.txt as "testId\tid,id,id" lines:
     ///   - when a new test starts, every 100 ms, and at process exit.
     /// Appending goes to the OS file cache immediately, so nothing is lost if the
     /// test host is killed right after the last test (VSTest does that).
@@ -50,8 +50,8 @@ namespace Pulse.Runtime
 
         static Tracker()
         {
-            var dir = Environment.GetEnvironmentVariable("PULSE_HITS_DIR");
-            int.TryParse(Environment.GetEnvironmentVariable("PULSE_POINT_COUNT"), out var count);
+            var dir = Environment.GetEnvironmentVariable("GREENLINE_HITS_DIR");
+            int.TryParse(Environment.GetEnvironmentVariable("GREENLINE_POINT_COUNT"), out var count);
             PointCount = count > 0 ? count : 1 << 20;
             Global = new Bucket(string.Empty, PointCount);
 

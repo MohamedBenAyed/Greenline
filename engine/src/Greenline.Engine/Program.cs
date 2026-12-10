@@ -1,19 +1,19 @@
 using System.Text;
 using System.Text.Json;
-using Pulse.Engine;
+using Greenline.Engine;
 
 // The VS Code extension talks to this process with one JSON object per line:
 //   stdin  : commands  (init, changed, runAll, runTests, setAutoRun, shutdown)
 //   stdout : events    (status, log, state, runStarted, buildFailed)
-//   stderr : free-form diagnostics (shown in the "Pulse" output channel)
+//   stderr : free-form diagnostics (shown in the "Greenline" output channel)
 
 var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 using var stdin = new StreamReader(Console.OpenStandardInput(), utf8);
 var protocol = new Protocol(Console.OpenStandardOutput());
 Log.Initialize(Console.OpenStandardError());
 
-PulseEngine? engine = null;
-Log.Write($"Pulse engine {typeof(PulseEngine).Assembly.GetName().Version} on .NET {Environment.Version}");
+GreenlineEngine? engine = null;
+Log.Write($"Greenline engine {typeof(GreenlineEngine).Assembly.GetName().Version} on .NET {Environment.Version}");
 
 while (true)
 {
@@ -43,7 +43,7 @@ while (true)
             {
                 case "init":
                     engine?.Dispose();
-                    engine = new PulseEngine(EngineOptions.FromJson(root), protocol);
+                    engine = new GreenlineEngine(EngineOptions.FromJson(root), protocol);
                     engine.Start();
                     break;
                 case "clean":
@@ -52,9 +52,9 @@ while (true)
                         var options = engine.Options;
                         engine.Dispose();
                         engine = null;
-                        PulseEngine.CleanShadowCopy(options);
+                        GreenlineEngine.CleanShadowCopy(options);
                         protocol.Log("Shadow copy deleted, starting from scratch.");
-                        engine = new PulseEngine(options, protocol);
+                        engine = new GreenlineEngine(options, protocol);
                         engine.Start();
                     }
                     break;

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 public sealed record PointInfo(string File, int Line);
 

@@ -55,7 +55,7 @@ export class TestTree implements vscode.Disposable {
 
   markRunning(ids: string[]): void {
     this.currentRun?.end();
-    const run = this.controller.createTestRun(new vscode.TestRunRequest(), 'Pulse', false);
+    const run = this.controller.createTestRun(new vscode.TestRunRequest(), 'Greenline', false);
     for (const id of ids) {
       const item = this.items.get(id);
       if (item) {
@@ -80,7 +80,7 @@ export class TestTree implements vscode.Disposable {
       return;
     }
 
-    const run = this.currentRun ?? this.controller.createTestRun(new vscode.TestRunRequest(), 'Pulse', false);
+    const run = this.currentRun ?? this.controller.createTestRun(new vscode.TestRunRequest(), 'Greenline', false);
     this.currentRun = undefined;
 
     for (const id of ranIds) {

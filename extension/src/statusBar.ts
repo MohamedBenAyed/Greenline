@@ -10,7 +10,7 @@ export class StatusBar implements vscode.Disposable {
   private message = '';
 
   constructor(private readonly model: Model) {
-    this.item.command = 'pulse.menu';
+    this.item.command = 'greenline.menu';
     this.item.show();
     this.render();
     model.onDidChange(() => this.render());
@@ -39,8 +39,8 @@ export class StatusBar implements vscode.Disposable {
     else if (this.state === 'paused') icon = '$(debug-pause)';
     else if (this.state === 'stopped') icon = '$(circle-slash)';
 
-    this.item.text = `${icon} Pulse${counts}`;
-    this.item.tooltip = `Pulse: ${this.message || this.state}\nClick for actions`;
+    this.item.text = `${icon} Greenline${counts}`;
+    this.item.tooltip = `Greenline: ${this.message || this.state}\nClick for actions`;
 
     if (this.state === 'buildFailed' || this.state === 'error' || failed > 0) {
       this.item.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');

@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 /// <summary>Writes JSON-line events to the extension (stdout).</summary>
 public sealed class Protocol
@@ -34,7 +34,7 @@ public sealed class Protocol
 
     public void Status(string state, string? message = null) => Send(new { type = "status", state, message });
 
-    /// <summary>A line for the user's "Pulse" output channel (sent once, not also to stderr).</summary>
+    /// <summary>A line for the user's "Greenline" output channel (sent once, not also to stderr).</summary>
     public void Log(string message) => Send(new { type = "log", message = $"[{DateTime.Now:HH:mm:ss}] {message}" });
 }
 
@@ -100,7 +100,7 @@ public sealed record EngineOptions(
         if (ShadowRoot != null) return Path.GetFullPath(ShadowRoot);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(WorkspaceRoot.ToLowerInvariant())))[..12];
         var name = new string(Path.GetFileName(Path.TrimEndingDirectorySeparator(WorkspaceRoot)).Where(char.IsLetterOrDigit).Take(24).ToArray());
-        return Path.Combine(Path.GetTempPath(), "pulse", $"{name}-{hash}");
+        return Path.Combine(Path.GetTempPath(), "greenline", $"{name}-{hash}");
     }
 }
 

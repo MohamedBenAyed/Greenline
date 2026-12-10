@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 
-namespace Pulse.Engine;
+namespace Greenline.Engine;
 
 public sealed record TestResult(string FullName, string Outcome, double DurationMs, string? Message, string? Stack, string? Output);
 
@@ -55,8 +55,8 @@ public sealed class TestRunner
             var environment = new Dictionary<string, string>
             {
                 ["DOTNET_STARTUP_HOOKS"] = string.IsNullOrEmpty(existingHooks) ? _runtimePath : _runtimePath + Path.PathSeparator + existingHooks,
-                ["PULSE_HITS_DIR"] = hitsDirectory,
-                ["PULSE_POINT_COUNT"] = Math.Max(pointCount, 1).ToString(CultureInfo.InvariantCulture),
+                ["GREENLINE_HITS_DIR"] = hitsDirectory,
+                ["GREENLINE_POINT_COUNT"] = Math.Max(pointCount, 1).ToString(CultureInfo.InvariantCulture),
             };
 
             Log.Write($"Running {(testIds == null ? "all" : testIds.Count.ToString(CultureInfo.InvariantCulture))} test(s) of {project.Name}");

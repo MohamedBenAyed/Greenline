@@ -1,4 +1,4 @@
-// Messages exchanged with Pulse.Engine (one JSON object per line on stdin/stdout).
+// Messages exchanged with Greenline.Engine (one JSON object per line on stdin/stdout).
 
 export type Outcome = 'passed' | 'failed' | 'skipped' | 'error' | null;
 

@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <RootNamespace>Pulse.Runtime</RootNamespace>
+    <RootNamespace>Greenline.Runtime</RootNamespace>
   </PropertyGroup>
 
 </Project>

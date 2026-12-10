@@ -1,8 +1,8 @@
-# Pulse
+# Greenline
 
 **Continuous unit testing for .NET in VS Code.**
 
-Pulse brings the NCrunch / Live Unit Testing experience to VS Code: on every save it builds, runs the impacted tests, and shows line by line which tests cover your code and whether they pass.
+Greenline brings the NCrunch / Live Unit Testing experience to VS Code: on every save it builds, runs the impacted tests, and shows line by line which tests cover your code and whether they pass.
 
 - **Gutter markers**: green (covered, passing), red (covered by a failing test), grey (not covered).
 - **Per-test coverage**: hover a line to see which tests run it, then open or run them (`Ctrl+Alt+T`).
@@ -13,8 +13,8 @@ Supports xUnit, NUnit and MSTest (VSTest) on .NET 8+.
 
 ## Install
 
-1. Download `pulse-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Pulse/releases).
-2. Run `code --install-extension pulse-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
+1. Download `greenline-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Greenline/releases).
+2. Run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
 3. Open a .NET folder and trust it (Workspace Trust).
 
 Requires the .NET 8+ SDK.
@@ -30,11 +30,11 @@ Requires the .NET 8+ SDK and Node.js 18+. To debug the extension, open `extensio
 
 ## How it works
 
-A C# engine (`Pulse.Engine`) syncs the workspace into a shadow copy, builds it, and instruments the assemblies with Mono.Cecil. It then runs `dotnet test` with a startup hook (`Pulse.Runtime`) that records which test executes which line. The TypeScript extension shows the results. The extension and engine talk over stdin/stdout: no network, no telemetry.
+A C# engine (`Greenline.Engine`) syncs the workspace into a shadow copy, builds it, and instruments the assemblies with Mono.Cecil. It then runs `dotnet test` with a startup hook (`Greenline.Runtime`) that records which test executes which line. The TypeScript extension shows the results. The extension and engine talk over stdin/stdout: no network, no telemetry.
 
 ## Security
 
-Pulse builds and runs the code of the opened folder, so only use it on code you trust. It only runs in trusted workspaces, and path settings can't be set by a repository. It only writes to or deletes a shadow folder it created itself.
+Greenline builds and runs the code of the opened folder, so only use it on code you trust. It only runs in trusted workspaces, and path settings can't be set by a repository. It only writes to or deletes a shadow folder it created itself.
 
 ## Limitations
 

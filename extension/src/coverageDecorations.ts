@@ -10,10 +10,10 @@ const ICONS: Record<LineStatus, string> = {
 };
 
 const RULER: Record<LineStatus, vscode.ThemeColor> = {
-  passing: new vscode.ThemeColor('pulse.coveredPassing'),
-  failing: new vscode.ThemeColor('pulse.coveredFailing'),
-  pending: new vscode.ThemeColor('pulse.uncovered'),
-  uncovered: new vscode.ThemeColor('pulse.uncovered'),
+  passing: new vscode.ThemeColor('greenline.coveredPassing'),
+  failing: new vscode.ThemeColor('greenline.coveredFailing'),
+  pending: new vscode.ThemeColor('greenline.uncovered'),
+  uncovered: new vscode.ThemeColor('greenline.uncovered'),
 };
 
 /** NCrunch-style dots in the gutter: green = covered & passing, red = covered by a failing test, grey = not covered. */
@@ -43,7 +43,7 @@ export class CoverageDecorations implements vscode.Disposable {
       model.onDidChange(() => this.refreshAll()),
       vscode.window.onDidChangeVisibleTextEditors(() => this.refreshAll()),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('pulse.showUncovered')) {
+        if (e.affectsConfiguration('greenline.showUncovered')) {
           this.refreshAll();
         }
       }),
@@ -78,12 +78,12 @@ export class CoverageDecorations implements vscode.Disposable {
         buckets[status].push({ range: new vscode.Range(line - 1, 0, line - 1, 0), hoverMessage: this.hover(tests) });
       });
 
-      if (vscode.workspace.getConfiguration('pulse').get<boolean>('showUncovered', true)) {
+      if (vscode.workspace.getConfiguration('greenline').get<boolean>('showUncovered', true)) {
         this.model.uncoveredLines(file)?.forEach((line) => {
           if (line >= 1 && line <= lineCount) {
             buckets.uncovered.push({
               range: new vscode.Range(line - 1, 0, line - 1, 0),
-              hoverMessage: new vscode.MarkdownString('**Pulse** — no test executes this line'),
+              hoverMessage: new vscode.MarkdownString('**Greenline** — no test executes this line'),
             });
           }
         });
@@ -96,13 +96,13 @@ export class CoverageDecorations implements vscode.Disposable {
   private hover(tests: TestDto[]): vscode.MarkdownString {
     const md = new vscode.MarkdownString(undefined, true);
     // Only our two commands may run from the hover links (not arbitrary command: URIs).
-    md.isTrusted = { enabledCommands: ['pulse.goToTest', 'pulse.runTest'] };
-    md.appendMarkdown(`**Pulse** — ${tests.length} test${tests.length === 1 ? '' : 's'} cover this line\n\n`);
+    md.isTrusted = { enabledCommands: ['greenline.goToTest', 'greenline.runTest'] };
+    md.appendMarkdown(`**Greenline** — ${tests.length} test${tests.length === 1 ? '' : 's'} cover this line\n\n`);
     const shown = [...tests].sort((a, b) => rank(a) - rank(b)).slice(0, 15);
     for (const t of shown) {
       const icon = t.outcome === 'passed' ? '$(pass)' : t.outcome === 'failed' || t.outcome === 'error' ? '$(error)' : '$(circle-outline)';
-      const goTo = `command:pulse.goToTest?${encodeURIComponent(JSON.stringify([t.id]))}`;
-      const run = `command:pulse.runTest?${encodeURIComponent(JSON.stringify([t.id]))}`;
+      const goTo = `command:greenline.goToTest?${encodeURIComponent(JSON.stringify([t.id]))}`;
+      const run = `command:greenline.runTest?${encodeURIComponent(JSON.stringify([t.id]))}`;
       const time = t.durationMs !== undefined && t.durationMs !== null ? ` _${Math.round(t.durationMs)} ms_` : '';
       md.appendMarkdown(`${icon} [${escape(shortName(t))}](${goTo} "Go to test") [$(play)](${run} "Run")${time}\n\n`);
     }
