@@ -1,7 +1,7 @@
 {
   "name": "pulse",
   "displayName": "Pulse – Continuous Testing for .NET",
-  "description": "Continuous unit testing for .NET developers in VS Code: runs impacted tests on save, shows per-line coverage and which tests cover each line.",
+  "description": "Continuous unit testing for .NET in VS Code.",
   "version": "0.1.0",
   "publisher": "mohamedbenayed",
   "license": "MIT",
