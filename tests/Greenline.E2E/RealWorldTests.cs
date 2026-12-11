@@ -13,7 +13,7 @@ public class RealWorldTests(ITestOutputHelper output)
         return (workspace, await engine.WaitForRunAsync(EngineSession.FirstRunTimeout));
     }
 
-    private async Task AssertSingleTestCoversLine(string fixture, string testId, string file, string marker)
+    private async Task AssertSingleTestCoversLine(string fixture, string testId, string file, string marker, string? expectedLog = null)
     {
         var holder = new EngineSession[1];
         var (workspace, state) = await FirstRunAsync(fixture, holder);
@@ -22,12 +22,14 @@ public class RealWorldTests(ITestOutputHelper output)
         {
             Assert.Equal("passed", state.OutcomeOf(testId));
             Expect.Exactly(state.TestsCovering(file, workspace.LineOf(file, marker)), testId);
+            if (expectedLog != null) Assert.Contains(expectedLog, holder[0].Log);
         }
     }
 
     [Fact]
     public Task Multi_target_projects_run_their_first_modern_target() =>
-        AssertSingleTestCoversLine("MultiTargetSample", "TextKit.Tests.SlugTests.Lowercases_and_joins_words", "src/TextKit/Slug.cs", "slug");
+        AssertSingleTestCoversLine("MultiTargetSample", "TextKit.Tests.SlugTests.Lowercases_and_joins_words", "src/TextKit/Slug.cs", "slug",
+            expectedLog: "targets net8.0;net9.0: using net8.0");
 
     [Fact]
     public Task Central_package_management_DirectoryBuildProps_and_slnx() =>
@@ -43,7 +45,8 @@ public class RealWorldTests(ITestOutputHelper output)
 
     [Fact]
     public Task Xunit_v3() =>
-        AssertSingleTestCoversLine("XunitV3Sample", "Clock.Tests.DurationTests.Formats_minutes_and_seconds", "src/Clock/Duration.cs", "format");
+        AssertSingleTestCoversLine("XunitV3Sample", "Clock.Tests.DurationTests.Formats_minutes_and_seconds", "src/Clock/Duration.cs", "format",
+            expectedLog: "(VSTest)");
 
     [Fact]
     public async Task Microsoft_Testing_Platform_projects()
@@ -60,6 +63,8 @@ public class RealWorldTests(ITestOutputHelper output)
             Assert.Equal("passed", state.OutcomeOf(mild));
             Expect.Exactly(state.TestsCovering(forecast, workspace.LineOf(forecast, "hot")), hot);
             Expect.Exactly(state.TestsCovering(forecast, workspace.LineOf(forecast, "mild")), mild);
+            // Really ran through Microsoft.Testing.Platform, not VSTest.
+            Assert.Contains("test(s) of Weather.Tests (TestingPlatform)", holder[0].Log);
         }
     }
 }
