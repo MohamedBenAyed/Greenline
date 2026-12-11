@@ -13,7 +13,23 @@ public sealed record RunOutput(
     Dictionary<string, HashSet<int>> Hits,
     string? Error);
 
-/// <summary>Runs `dotnet test &lt;instrumented.dll&gt;` with the tracker injected, then reads TRX + hit files.</summary>
+/// <summary>How a test project's tests are run.</summary>
+public enum TestRunnerKind
+{
+    /// <summary>Classic VSTest: `dotnet test MyTests.dll` (Microsoft.NET.Test.Sdk + adapter).</summary>
+    VSTest,
+
+    /// <summary>Microsoft.Testing.Platform: the test project is an executable that runs its own tests.</summary>
+    TestingPlatform,
+
+    /// <summary>Neither: Greenline can't run it.</summary>
+    Unsupported,
+}
+
+/// <summary>
+/// Runs a test project with the coverage tracker injected (DOTNET_STARTUP_HOOKS), then reads TRX + hit files.
+/// VSTest projects run through `dotnet test X.dll`; Microsoft.Testing.Platform projects run as `dotnet X.dll`.
+/// </summary>
 public sealed class TestRunner
 {
     private readonly EngineOptions _options;
@@ -28,6 +44,26 @@ public sealed class TestRunner
         if (!File.Exists(_runtimePath)) Log.Write($"WARNING: {_runtimePath} is missing, coverage will not work.");
     }
 
+    /// <summary>Looks at the build output to decide how the project's tests can run.</summary>
+    public static TestRunnerKind Detect(ProjectInfo project)
+    {
+        if (project.TargetPath == null) return TestRunnerKind.Unsupported;
+        var dir = Path.GetDirectoryName(project.TargetPath)!;
+        // VSTest first: it supports test filters for every framework.
+        if (File.Exists(Path.Combine(dir, "testhost.dll"))) return TestRunnerKind.VSTest;
+        if (File.Exists(Path.Combine(dir, "Microsoft.Testing.Platform.dll"))) return TestRunnerKind.TestingPlatform;
+        return TestRunnerKind.Unsupported;
+    }
+
+    /// <summary>Microsoft.Testing.Platform needs the TRX extension for Greenline to read results.</summary>
+    public static bool HasTrxReport(ProjectInfo project) =>
+        project.TargetPath != null
+        && File.Exists(Path.Combine(Path.GetDirectoryName(project.TargetPath)!, "Microsoft.Testing.Extensions.TrxReport.dll"));
+
+    private static bool HasVSTestBridge(ProjectInfo project) =>
+        project.TargetPath != null
+        && File.Exists(Path.Combine(Path.GetDirectoryName(project.TargetPath)!, "Microsoft.Testing.Extensions.VSTestBridge.dll"));
+
     public async Task<RunOutput> RunAsync(ProjectInfo project, IReadOnlyList<string>? testIds, int pointCount, CancellationToken ct)
     {
         var runDirectory = Path.Combine(_runsDirectory, $"{project.Name}-{Guid.NewGuid():N}"[..Math.Min(project.Name.Length + 9, 60)]);
@@ -36,15 +72,35 @@ public sealed class TestRunner
 
         try
         {
-            var arguments = new List<string>
-            {
-                "test", project.TargetPath!,
-                "--nologo",
-                "--logger", "trx;LogFileName=result.trx",
-                "--results-directory", runDirectory,
-            };
+            var kind = Detect(project);
+            var outputDirectory = Path.GetDirectoryName(project.TargetPath!)!;
+            List<string> arguments;
+            string workingDirectory;
+            string? filter = null;
 
-            var filter = testIds == null ? null : BuildFilter(testIds);
+            if (kind == TestRunnerKind.TestingPlatform)
+            {
+                // `dotnet MyTests.dll`: the test app runs itself. VSTest-style --filter only works through the
+                // VSTest bridge (MSTest, NUnit); other frameworks run the whole project.
+                arguments = new List<string> { project.TargetPath!, "--results-directory", runDirectory, "--report-trx", "--report-trx-filename", "result.trx" };
+                if (testIds != null && HasVSTestBridge(project)) filter = BuildFilter(testIds);
+                workingDirectory = outputDirectory;
+            }
+            else
+            {
+                arguments = new List<string>
+                {
+                    "test", project.TargetPath!,
+                    "--nologo",
+                    "--logger", "trx;LogFileName=result.trx",
+                    "--results-directory", runDirectory,
+                };
+                if (testIds != null) filter = BuildFilter(testIds);
+                // Run from a folder without global.json: a .NET 10 global.json can switch `dotnet test` to
+                // Microsoft.Testing.Platform mode, where `dotnet test X.dll` is not accepted.
+                workingDirectory = runDirectory;
+            }
+
             if (filter != null)
             {
                 arguments.Add("--filter");
@@ -59,9 +115,8 @@ public sealed class TestRunner
                 ["GREENLINE_POINT_COUNT"] = Math.Max(pointCount, 1).ToString(CultureInfo.InvariantCulture),
             };
 
-            Log.Write($"Running {(testIds == null ? "all" : testIds.Count.ToString(CultureInfo.InvariantCulture))} test(s) of {project.Name}");
-            var process = await ProcessRunner.RunAsync(_options.DotnetPath, arguments,
-                Path.GetDirectoryName(project.TargetPath!)!, environment, ct);
+            Log.Write($"Running {(testIds == null || (kind == TestRunnerKind.TestingPlatform && filter == null) ? "all" : testIds.Count.ToString(CultureInfo.InvariantCulture))} test(s) of {project.Name} ({kind})");
+            var process = await ProcessRunner.RunAsync(_options.DotnetPath, arguments, workingDirectory, environment, ct);
 
             var trx = Path.Combine(runDirectory, "result.trx");
             if (!File.Exists(trx))
@@ -79,7 +134,7 @@ public sealed class TestRunner
             {
                 error = process.ExitCode == 0
                     ? "No test result produced."
-                    : $"dotnet test exited with code {process.ExitCode}:\n{ProcessRunner.Tail(process.Output, 40)}";
+                    : $"The test run exited with code {process.ExitCode}:\n{ProcessRunner.Tail(process.Output, 40)}";
                 Log.Write($"{project.Name}: {error}");
             }
 

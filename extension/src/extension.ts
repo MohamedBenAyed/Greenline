@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { CoverageDecorations } from './coverageDecorations';
 import { EngineClient } from './engineClient';
 import { Model } from './model';
+import { checkDotnetSdk, DOTNET_DOWNLOAD_URL, showSdkProblem } from './prerequisites';
 import { EngineMessage, TestDto } from './protocol';
 import { StatusBar } from './statusBar';
 import { isTestExplorerWanted, TestExplorer, TestExplorerMode } from './testExplorer';
@@ -66,8 +67,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const folder = vscode.workspace.workspaceFolders?.[0];
 
   // ---- engine lifecycle ---------------------------------------------------------------
-  const start = () => {
-    if (client) {
+  let starting = false;
+  const start = async () => {
+    if (client || starting) {
       return;
     }
     if (!folder) {
@@ -86,16 +88,40 @@ export function activate(context: vscode.ExtensionContext): void {
     }
 
     const dotnet = cfg.get<string>('dotnetPath') || 'dotnet';
+    starting = true;
+    status.setStatus({ type: 'status', state: 'starting', message: 'Checking the .NET SDK…' });
+    const sdk = await checkDotnetSdk(dotnet, folder.uri.fsPath);
+    starting = false;
+    if (!sdk.ok) {
+      status.setStopped('.NET SDK missing');
+      output.appendLine(`[Greenline] .NET SDK check failed: ${sdk.detail}`);
+      void showSdkProblem(sdk);
+      return;
+    }
+    if (client) {
+      return;
+    }
+
     output.appendLine(`[Greenline] Starting ${dotnet} ${engineDll}`);
     const engine = new EngineClient(dotnet, engineDll, output);
     client = engine;
 
     engine.onMessage((message) => handle(message));
-    engine.onExit(() => {
+    engine.onExit((code) => {
       if (client === engine) {
+        // Not stopped by us: tell the user instead of failing silently.
         client = undefined;
         tree.endRun('Engine stopped');
-        status.setStopped();
+        status.setStopped('Engine stopped unexpectedly');
+        vscode.window
+          .showErrorMessage(`Greenline: the engine stopped unexpectedly (exit code ${code ?? 'unknown'}).`, 'Restart', 'Show output')
+          .then((choice) => {
+            if (choice === 'Restart') {
+              vscode.commands.executeCommand('greenline.restart');
+            } else if (choice === 'Show output') {
+              output.show(true);
+            }
+          });
       }
     });
 
@@ -127,6 +153,11 @@ export function activate(context: vscode.ExtensionContext): void {
         status.setStatus(message);
         if (message.state === 'error') {
           tree.endRun(message.message);
+          vscode.window.showErrorMessage(`Greenline: ${message.message ?? 'unexpected error'}`, 'Show output').then((choice) => {
+            if (choice) {
+              output.show(true);
+            }
+          });
         }
         if (message.state === 'instrumenting') {
           diagnostics.clear();
@@ -154,6 +185,30 @@ export function activate(context: vscode.ExtensionContext): void {
           byFile.set(e.file, list);
         }
         byFile.forEach((list, file) => diagnostics.set(vscode.Uri.file(file), list));
+        break;
+      }
+      case 'problem': {
+        output.appendLine(`[Greenline] ${message.message}`);
+        const actions: string[] =
+          message.code === 'sdkMissing'
+            ? ['Download .NET', 'Show output']
+            : message.code === 'noTestProject'
+              ? ['Open settings', 'Show output']
+              : ['Show output'];
+        const text = `Greenline: ${message.message}`;
+        const shown =
+          message.code === 'noTestProject'
+            ? vscode.window.showInformationMessage(text, ...actions)
+            : vscode.window.showWarningMessage(text, ...actions);
+        shown.then((choice) => {
+          if (choice === 'Download .NET') {
+            vscode.env.openExternal(vscode.Uri.parse(DOTNET_DOWNLOAD_URL));
+          } else if (choice === 'Open settings') {
+            vscode.commands.executeCommand('workbench.action.openSettings', 'greenline.solution');
+          } else if (choice === 'Show output') {
+            output.show(true);
+          }
+        });
         break;
       }
       case 'runStarted':

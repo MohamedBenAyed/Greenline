@@ -240,6 +240,9 @@ public sealed class ProjectInfo
     public required string AssemblyName { get; init; }
     public required bool IsTest { get; init; }
     public string? TargetPath { get; set; }
+
+    /// <summary>MSBuild TargetFrameworkIdentifier: ".NETCoreApp", ".NETFramework"…</summary>
+    public string? FrameworkIdentifier { get; set; }
 }
 
 public sealed class ProjectCatalog
@@ -247,6 +250,7 @@ public sealed class ProjectCatalog
     private static readonly HashSet<string> TestPackages = new(StringComparer.OrdinalIgnoreCase)
     {
         "Microsoft.NET.Test.Sdk", "xunit", "xunit.v3", "xunit.core", "NUnit", "MSTest", "MSTest.TestFramework",
+        "TUnit", "Microsoft.Testing.Platform",
     };
 
     public string? SolutionPath { get; private init; }
@@ -335,39 +339,50 @@ public sealed class ProjectCatalog
         return new ProjectInfo { Name = name, Path = file, AssemblyName = assemblyName, IsTest = isTest };
     }
 
-    /// <summary>Asks MSBuild where each test project's output assembly goes.</summary>
+    /// <summary>Asks MSBuild where each test project's output assembly goes, and for which framework.</summary>
     public async Task ResolveTargetPathsAsync(EngineOptions options, CancellationToken ct)
     {
         await Task.WhenAll(TestProjects.Select(async project =>
         {
-            project.TargetPath = await QueryTargetPathAsync(options, project, ct) ?? FindBuiltAssembly(project);
+            var (targetPath, frameworkIdentifier) = await QueryTargetAsync(options, project, ct);
+            project.TargetPath = targetPath ?? FindBuiltAssembly(project);
+            project.FrameworkIdentifier = frameworkIdentifier;
             if (project.TargetPath is null) Log.Write($"Could not locate output assembly of {project.Name}");
-            else Log.Write($"{project.Name} -> {project.TargetPath}");
+            else Log.Write($"{project.Name} -> {project.TargetPath} ({frameworkIdentifier ?? "unknown framework"})");
         }));
     }
 
-    private static async Task<string?> QueryTargetPathAsync(EngineOptions options, ProjectInfo project, CancellationToken ct)
+    private static async Task<(string? TargetPath, string? FrameworkIdentifier)> QueryTargetAsync(EngineOptions options, ProjectInfo project, CancellationToken ct)
     {
         try
         {
             var dir = System.IO.Path.GetDirectoryName(project.Path)!;
             var result = await ProcessRunner.RunAsync(options.DotnetPath,
-                new[] { "msbuild", project.Path, "-nologo", "-getProperty:TargetPath", "-getProperty:TargetFrameworks" },
+                new[] { "msbuild", project.Path, "-nologo", "-getProperty:TargetPath", "-getProperty:TargetFrameworks", "-getProperty:TargetFrameworkIdentifier" },
                 dir, null, ct);
-            if (result.ExitCode != 0) return null;
+            if (result.ExitCode != 0) return (null, null);
 
-            var (targetPath, frameworks) = ParseProperties(result.Output);
+            var properties = ParseProperties(result.Output);
+            var targetPath = properties.GetValueOrDefault("TargetPath");
+            var identifier = properties.GetValueOrDefault("TargetFrameworkIdentifier");
+            var frameworks = properties.GetValueOrDefault("TargetFrameworks");
             if (string.IsNullOrWhiteSpace(targetPath) && !string.IsNullOrWhiteSpace(frameworks))
             {
-                var first = frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+                // Multi-targeting: use the first modern .NET target (net4x can't run with Greenline).
+                var all = frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var chosen = all.FirstOrDefault(f => !Regex.IsMatch(f, @"^net[1-4]\d")) ?? all[0];
                 result = await ProcessRunner.RunAsync(options.DotnetPath,
-                    new[] { "msbuild", project.Path, "-nologo", "-getProperty:TargetPath", $"-p:TargetFramework={first}" },
+                    new[] { "msbuild", project.Path, "-nologo", "-getProperty:TargetPath", "-getProperty:TargetFrameworkIdentifier", $"-p:TargetFramework={chosen}" },
                     dir, null, ct);
-                if (result.ExitCode != 0) return null;
-                targetPath = result.Output.Trim().Split('\n').LastOrDefault()?.Trim();
+                if (result.ExitCode != 0) return (null, null);
+                properties = ParseProperties(result.Output);
+                targetPath = properties.GetValueOrDefault("TargetPath");
+                identifier = properties.GetValueOrDefault("TargetFrameworkIdentifier");
+                Log.Write($"{project.Name} targets {frameworks}: using {chosen}");
             }
 
-            return !string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath) ? System.IO.Path.GetFullPath(targetPath) : null;
+            var path = !string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath) ? System.IO.Path.GetFullPath(targetPath) : null;
+            return (path, string.IsNullOrWhiteSpace(identifier) ? null : identifier);
         }
         catch (OperationCanceledException)
         {
@@ -376,19 +391,20 @@ public sealed class ProjectCatalog
         catch (Exception ex)
         {
             Log.Write($"msbuild -getProperty failed for {project.Name}: {ex.Message}");
-            return null;
+            return (null, null);
         }
     }
 
-    private static (string? TargetPath, string? Frameworks) ParseProperties(string output)
+    private static Dictionary<string, string?> ParseProperties(string output)
     {
         var start = output.IndexOf('{');
         var end = output.LastIndexOf('}');
-        if (start < 0 || end <= start) return (null, null);
+        var properties = new Dictionary<string, string?>(StringComparer.Ordinal);
+        if (start < 0 || end <= start) return properties;
         using var doc = JsonDocument.Parse(output[start..(end + 1)]);
-        if (!doc.RootElement.TryGetProperty("Properties", out var props)) return (null, null);
-        string? Get(string n) => props.TryGetProperty(n, out var v) ? v.GetString() : null;
-        return (Get("TargetPath"), Get("TargetFrameworks"));
+        if (!doc.RootElement.TryGetProperty("Properties", out var props)) return properties;
+        foreach (var property in props.EnumerateObject()) properties[property.Name] = property.Value.GetString();
+        return properties;
     }
 
     private static string? FindBuiltAssembly(ProjectInfo project)

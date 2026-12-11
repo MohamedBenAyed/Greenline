@@ -1,0 +1,8 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- .NET 8+: outputs go to artifacts/bin/<project>/debug instead of bin/Debug/<tfm>. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+  </PropertyGroup>
+
+</Project>

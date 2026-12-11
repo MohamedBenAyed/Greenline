@@ -1,0 +1,15 @@
+<Project Sdk="MSTest.Sdk/3.6.1">
+
+  <!-- MSTest.Sdk runs on Microsoft.Testing.Platform: the test project is an executable, no VSTest. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Weather\Weather.csproj" />
+  </ItemGroup>
+
+</Project>

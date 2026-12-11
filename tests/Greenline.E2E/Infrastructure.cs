@@ -227,6 +227,10 @@ public sealed class EngineSession : IDisposable
     public async Task<EngineState> WaitForRunAsync(TimeSpan timeout) =>
         new(await WaitForAsync("a completed test run", m => Type(m) == "state" && m.GetProperty("ranIds").GetArrayLength() > 0, timeout));
 
+    /// <summary>Waits for a "problem" message with this code (setup issue shown to the user).</summary>
+    public Task<JsonElement> WaitForProblemAsync(string code, TimeSpan timeout) =>
+        WaitForAsync($"problem '{code}'", m => Type(m) == "problem" && m.GetProperty("code").GetString() == code, timeout);
+
     public static string? Type(JsonElement message) => message.GetProperty("type").GetString();
 
     private static string Text(JsonElement message, string property) =>

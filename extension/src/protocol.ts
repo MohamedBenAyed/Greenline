@@ -47,12 +47,19 @@ export interface RunStartedMessage {
   ids: string[];
 }
 
+export interface ProblemMessage {
+  type: 'problem';
+  code: 'noTestProject' | 'sdkMissing' | 'unsupportedProject' | 'trxMissing';
+  project?: string;
+  message: string;
+}
+
 export interface LogMessage {
   type: 'log';
   message: string;
 }
 
-export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | LogMessage;
+export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | LogMessage | ProblemMessage;
 
 export type ClientMessage =
   | {

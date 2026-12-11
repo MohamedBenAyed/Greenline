@@ -28,7 +28,11 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          # 8 runs the engine; 9 builds the multi-target fixture; 10 is what most users have.
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
 
       - uses: actions/setup-node@v4
         with:

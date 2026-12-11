@@ -25,6 +25,7 @@ public sealed class GreenlineEngine : IDisposable
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _pendingChanges = new(Paths.Comparer);
+    private readonly HashSet<string> _reportedProblems = new(StringComparer.Ordinal);
 
     private Request _pending = new();
     private bool _autoRun;
@@ -172,6 +173,10 @@ public sealed class GreenlineEngine : IDisposable
         if (!_catalog.TestProjects.Any())
         {
             _protocol.Status("idle", "No test project found");
+            Problem("noTestProject", null,
+                "No test project found in this folder. Greenline looks for projects that reference a test framework " +
+                "(xUnit, NUnit, MSTest, Microsoft.Testing.Platform) or whose name ends with \".Tests\". " +
+                "If your solution is in another folder, open that folder or set \"greenline.solution\".");
             return;
         }
 
@@ -188,6 +193,13 @@ public sealed class GreenlineEngine : IDisposable
                 output = _mapper.MapText(build.OutputTail),
             });
             _protocol.Status("buildFailed", build.Errors.Count > 0 ? $"Build failed ({build.Errors.Count} error(s))" : "Build failed");
+            if (build.OutputTail.Contains("compatible .NET SDK", StringComparison.OrdinalIgnoreCase)
+                || build.OutputTail.Contains("NETSDK1045", StringComparison.Ordinal))
+            {
+                Problem("sdkMissing", null,
+                    "The .NET SDK this solution needs is not installed (see global.json or the target framework). " +
+                    "Install it from https://dotnet.microsoft.com/download, then restart the Greenline engine.");
+            }
             return;
         }
         _needsBuild = false;
@@ -199,10 +211,17 @@ public sealed class GreenlineEngine : IDisposable
             _structureDirty = false;
         }
 
+        var runnable = RunnableTestProjects(_catalog);
+        if (runnable.Count == 0)
+        {
+            _protocol.Status("idle", "No test project Greenline can run");
+            return;
+        }
+
         // ---- Instrument + discover --------------------------------------------------------
         _protocol.Status("instrumenting", "Instrumenting…");
         var active = new HashSet<int>();
-        foreach (var project in _catalog.TestProjects)
+        foreach (var project in runnable)
         {
             ct.ThrowIfCancellationRequested();
             if (project.TargetPath is null || !File.Exists(project.TargetPath)) continue;
@@ -240,7 +259,7 @@ public sealed class GreenlineEngine : IDisposable
         _protocol.Send(new { type = "runStarted", ids = selected });
         _protocol.Status("running", $"Running {selected.Count} test(s)…");
 
-        var work = _catalog.TestProjects
+        var work = runnable
             .Where(p => p.TargetPath != null)
             .Select(p =>
             {
@@ -277,6 +296,53 @@ public sealed class GreenlineEngine : IDisposable
 
         SendState(ran);
         _protocol.Status(autoRun ? "idle" : "paused", Summary());
+    }
+
+    /// <summary>Test projects Greenline can run; explains the others to the user once.</summary>
+    private List<ProjectInfo> RunnableTestProjects(ProjectCatalog catalog)
+    {
+        var runnable = new List<ProjectInfo>();
+        foreach (var project in catalog.TestProjects)
+        {
+            if (project.TargetPath is null || !File.Exists(project.TargetPath))
+            {
+                Problem("unsupportedProject", project.Name,
+                    $"{project.Name}: Greenline could not find its built test assembly, so its tests are skipped. See the Greenline output for details.");
+                continue;
+            }
+
+            if (string.Equals(project.FrameworkIdentifier, ".NETFramework", StringComparison.OrdinalIgnoreCase))
+            {
+                Problem("unsupportedProject", project.Name,
+                    $"{project.Name} targets .NET Framework. Greenline only runs tests on .NET (Core) 3.1 and later, so this project is skipped.");
+                continue;
+            }
+
+            switch (TestRunner.Detect(project))
+            {
+                case TestRunnerKind.Unsupported:
+                    Problem("unsupportedProject", project.Name,
+                        $"{project.Name}: no test runner found in its build output, so it is skipped. Reference Microsoft.NET.Test.Sdk " +
+                        "with a test adapter (VSTest), or use Microsoft.Testing.Platform.");
+                    continue;
+                case TestRunnerKind.TestingPlatform when !TestRunner.HasTrxReport(project):
+                    Problem("trxMissing", project.Name,
+                        $"{project.Name} uses Microsoft.Testing.Platform without the TRX report extension, so Greenline can't read its results. " +
+                        "Add the NuGet package Microsoft.Testing.Extensions.TrxReport to the project.");
+                    continue;
+            }
+
+            runnable.Add(project);
+        }
+        return runnable;
+    }
+
+    /// <summary>Tells the extension about a setup problem it should show to the user (once per code and project).</summary>
+    private void Problem(string code, string? project, string message)
+    {
+        if (!_reportedProblems.Add(code + "|" + project)) return;
+        _protocol.Log("Problem: " + message);
+        _protocol.Send(new { type = "problem", code, project, message });
     }
 
     private string Summary()
