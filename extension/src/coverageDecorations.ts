@@ -16,7 +16,7 @@ const RULER: Record<LineStatus, vscode.ThemeColor> = {
   uncovered: new vscode.ThemeColor('greenline.uncovered'),
 };
 
-/** NCrunch-style dots in the gutter: green = covered & passing, red = covered by a failing test, grey = not covered. */
+/** Dots in the gutter: green = covered & passing, red = covered by a failing test, grey = not covered. */
 export class CoverageDecorations implements vscode.Disposable {
   private readonly types: Record<LineStatus, vscode.TextEditorDecorationType>;
   private readonly subscriptions: vscode.Disposable[] = [];

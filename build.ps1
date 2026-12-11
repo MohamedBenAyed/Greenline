@@ -10,13 +10,16 @@ dotnet publish engine/src/Greenline.Engine/Greenline.Engine.csproj -c Release -o
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 Write-Host '==> Building extension (TypeScript)'
+# The Marketplace page shows the extension folder's README and CHANGELOG.
+Copy-Item README.md, CHANGELOG.md extension/ -Force
 Push-Location extension
 try {
     npm ci --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
     npm run compile
     if ($LASTEXITCODE -ne 0) { throw 'tsc failed' }
-    npx vsce package --out "../greenline-$version.vsix"
+    $prerelease = if ($env:GREENLINE_PRERELEASE) { '--pre-release' } else { $null }
+    npx vsce package $prerelease --out "../greenline-$version.vsix"
     if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
 }
 finally {

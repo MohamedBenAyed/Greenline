@@ -2,7 +2,7 @@
 
 **Continuous unit testing for .NET in VS Code.**
 
-Greenline brings the NCrunch / Live Unit Testing experience to VS Code: on every save it builds, runs the impacted tests, and shows line by line which tests cover your code and whether they pass.
+Greenline runs your .NET tests continuously in VS Code: on every save it builds, runs the impacted tests, and shows line by line which tests cover your code and whether they pass.
 
 - **Gutter markers**: green (covered, passing), red (covered by a failing test), grey (not covered).
 - **Per-test coverage**: hover a line to see which tests run it, then open or run them (`Ctrl+Alt+T`).
@@ -26,7 +26,7 @@ Requires the .NET 8+ SDK. Greenline checks for it at startup and tells you what 
 .\build.ps1     # Windows
 ```
 
-Requires the .NET 8+ SDK and Node.js 18+. To debug the extension, open `extension/` in VS Code and press **F5**.
+Requires the .NET 8+ SDK and Node.js 22+. To debug the extension, open `extension/` in VS Code and press **F5**.
 
 End-to-end tests run the engine on the xUnit, NUnit and MSTest solutions in `tests/fixtures`:
 

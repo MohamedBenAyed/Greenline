@@ -10,10 +10,13 @@ rm -rf extension/engine
 dotnet publish engine/src/Greenline.Engine/Greenline.Engine.csproj -c Release -o extension/engine --nologo
 
 echo "==> Building extension (TypeScript)"
+# The Marketplace page shows the extension folder's README and CHANGELOG.
+cp README.md CHANGELOG.md extension/
 cd extension
 npm ci --no-audit --no-fund
 npm run compile
-npx vsce package --out "../greenline-$VERSION.vsix"
+# GREENLINE_PRERELEASE=1 marks the package as a Marketplace pre-release.
+npx vsce package ${GREENLINE_PRERELEASE:+--pre-release} --out "../greenline-$VERSION.vsix"
 cd ..
 
 echo

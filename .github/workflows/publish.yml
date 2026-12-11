@@ -1,0 +1,45 @@
+name: Publish
+
+# Publishes the extension to the Visual Studio Marketplace when a GitHub release is published.
+# Authentication: Marketplace Trusted Publishing (OpenID Connect), no secret stored.
+# The Marketplace policy names this file (publish.yml), the MohamedBenAyed/Greenline repo and no environment.
+# A release marked "pre-release" on GitHub is published as a Marketplace pre-release.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check that the release tag matches the extension version
+        run: |
+          version=$(node -p "require('./extension/package.json').version")
+          if [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
+            echo "::error::The release tag is ${{ github.event.release.tag_name }} but extension/package.json says $version. Tag the release v$version."
+            exit 1
+          fi
+
+      - name: Build the VSIX
+        env:
+          GREENLINE_PRERELEASE: ${{ github.event.release.prerelease && '1' || '' }}
+        run: ./build.sh
+
+      - name: Publish to the Visual Studio Marketplace
+        working-directory: extension
+        run: npx vsce publish --oidc --packagePath ../greenline-*.vsix

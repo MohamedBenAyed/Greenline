@@ -5,10 +5,20 @@
   "version": "0.1.0",
   "publisher": "mohamedbenayed",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0f1318",
+    "theme": "dark"
+  },
+  "pricing": "Free",
   "repository": {
     "type": "git",
     "url": "https://github.com/MohamedBenAyed/Greenline.git"
   },
+  "bugs": {
+    "url": "https://github.com/MohamedBenAyed/Greenline/issues"
+  },
+  "homepage": "https://github.com/MohamedBenAyed/Greenline#readme",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -20,7 +30,11 @@
     "csharp",
     "continuous testing",
     "coverage",
-    "ncrunch"
+    "unit testing",
+    "test coverage",
+    "xunit",
+    "nunit",
+    "mstest"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -245,9 +259,9 @@
     "package": "vsce package"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.0.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "typescript": "^5.6.0"
   }
 }
