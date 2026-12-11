@@ -9,7 +9,7 @@ Greenline brings the NCrunch / Live Unit Testing experience to VS Code: on every
 - **Impacted tests only**: after the first full run, only the tests affected by your change run.
 - **Non-intrusive**: everything happens in a shadow copy, so your `bin/obj` folders are never touched.
 
-Supports xUnit, NUnit and MSTest (VSTest) on .NET 8+.
+Supports xUnit (v2 and v3), NUnit and MSTest, on VSTest or Microsoft.Testing.Platform, for projects targeting .NET (Core) 3.1+. Works with multi-target projects, central package management, `.sln`/`.slnx`, the `artifacts/` output layout and ASP.NET integration tests (`WebApplicationFactory`). Each of these is checked in CI on Windows, Linux and macOS.
 
 ## Install
 
@@ -17,7 +17,7 @@ Supports xUnit, NUnit and MSTest (VSTest) on .NET 8+.
 2. Run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
 3. Open a .NET folder and trust it (Workspace Trust).
 
-Requires the .NET 8+ SDK.
+Requires the .NET 8+ SDK. Greenline checks for it at startup and tells you what to install if it's missing.
 
 ## Build from source
 
@@ -50,7 +50,8 @@ Greenline builds and runs the code of the opened folder, so only use it on code 
 ## Limitations
 
 - Runs on save only (not on unsaved edits).
-- No .NET Framework, and no pure Microsoft.Testing.Platform mode (e.g. TUnit).
+- No .NET Framework test projects (Greenline says so when it finds one).
+- Microsoft.Testing.Platform projects need the `Microsoft.Testing.Extensions.TrxReport` package (included by MSTest.Sdk). Without the VSTest bridge (MSTest, NUnit), Greenline reruns the whole project instead of only the impacted tests. TUnit is not tested yet.
 - No debugging: use C# Dev Kit for that.
 
 ## License

@@ -43,6 +43,8 @@ public sealed class GreenlineEngine : IDisposable
 
         var shadowRoot = options.ResolveShadowRoot();
         ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot);
+        // Resolve symlinks (macOS /var → /private/var) so paths match what the compiler writes in PDBs.
+        shadowRoot = Paths.RealPath(shadowRoot);
         var stateDirectory = Path.Combine(shadowRoot, "state");
         _shadow = new ShadowWorkspace(options.WorkspaceRoot, Path.Combine(shadowRoot, "src"));
         _store = new CoverageStore(Path.Combine(stateDirectory, "points.json"));

@@ -116,6 +116,39 @@ public static class Paths
         catch { return path; }
     }
 
+    /// <summary>
+    /// Full path with every symbolic link resolved (like realpath). On macOS the temp folder
+    /// /var/folders/… is really /private/var/folders/…, and the compiler writes the resolved form
+    /// into the PDBs: Greenline must use the same form or no source file matches.
+    /// </summary>
+    public static string RealPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (IsWindows) return full;
+
+        var root = Path.GetPathRoot(full) ?? "/";
+        var current = root;
+        foreach (var part in full[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = Path.Combine(current, part);
+            try
+            {
+                FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+                if (info.Exists && info.LinkTarget != null)
+                {
+                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target != null) next = Path.GetFullPath(target.FullName);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Keep the path as written.
+            }
+            current = next;
+        }
+        return current;
+    }
+
     private static readonly HashSet<string> CodeExtensions = new(StringComparer.OrdinalIgnoreCase) { ".cs", ".fs", ".vb" };
 
     private static readonly HashSet<string> ProjectExtensions = new(StringComparer.OrdinalIgnoreCase)

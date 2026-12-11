@@ -1,15 +1,31 @@
-<Project Sdk="MSTest.Sdk/3.6.1">
+<Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- MSTest.Sdk runs on Microsoft.Testing.Platform: the test project is an executable, no VSTest. -->
+  <!--
+    A Microsoft.Testing.Platform-only test project: an executable running its own tests through the
+    MSTest runner. No Microsoft.NET.Test.Sdk, so VSTest can't run it.
+  -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="MSTest.TestAdapter" Version="3.*" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.*" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="1.*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Weather\Weather.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>
 
 </Project>
