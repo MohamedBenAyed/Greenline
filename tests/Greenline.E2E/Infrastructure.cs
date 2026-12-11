@@ -54,7 +54,7 @@ public sealed class FixtureWorkspace : IDisposable
     private static void Copy(string source, string target)
     {
         Directory.CreateDirectory(target);
-        foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file, System.IO.Path.Combine(target, System.IO.Path.GetFileName(file)));
+        foreach (var file in Directory.EnumerateFiles(source)) System.IO.File.Copy(file, System.IO.Path.Combine(target, System.IO.Path.GetFileName(file)));
         foreach (var dir in Directory.EnumerateDirectories(source))
         {
             var name = System.IO.Path.GetFileName(dir);
