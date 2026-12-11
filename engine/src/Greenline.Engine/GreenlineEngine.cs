@@ -51,7 +51,7 @@ public sealed class GreenlineEngine : IDisposable
             _shadow.Reset();
         }
 
-        _instrumenter = new Instrumenter(_store);
+        _instrumenter = new Instrumenter(_store, _shadow.Root);
         _runner = new TestRunner(options, Path.Combine(stateDirectory, "runs"));
         _mapper = new PathMapper(_shadow.Root, options.WorkspaceRoot);
         Log.Write($"Workspace: {options.WorkspaceRoot}");

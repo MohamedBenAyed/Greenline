@@ -129,6 +129,8 @@ public sealed class ShadowWorkspace
 {
     private readonly string _source;
     private HashSet<string>? _known;
+    /// <summary>Source file → (length, write time) when it was last copied.</summary>
+    private readonly Dictionary<string, (long Length, DateTime WriteTime)> _stamps = new(Paths.Comparer);
 
     public ShadowWorkspace(string source, string root)
     {
@@ -141,6 +143,7 @@ public sealed class ShadowWorkspace
     public void Reset()
     {
         _known = null;
+        _stamps.Clear();
         if (!Directory.Exists(Root)) return;
         try
         {
@@ -169,15 +172,25 @@ public sealed class ShadowWorkspace
             {
                 var source = new FileInfo(file);
                 var target = new FileInfo(destination);
-                if (target.Exists && target.Length == source.Length && target.LastWriteTimeUtc == source.LastWriteTimeUtc)
+                var stamp = (source.Length, source.LastWriteTimeUtc);
+                if (_stamps.TryGetValue(file, out var known))
                 {
+                    if (known == stamp && target.Exists) continue;
+                }
+                else if (target.Exists && target.Length == source.Length && SameContent(file, destination))
+                {
+                    // First sync since the engine started: the copy from a previous session is still valid.
+                    _stamps[file] = stamp;
                     continue;
                 }
 
                 Directory.CreateDirectory(target.DirectoryName!);
                 if (target.Exists && target.IsReadOnly) target.IsReadOnly = false;
                 File.Copy(file, destination, overwrite: true);
-                File.SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
+                // Stamp the copy with the current time, NOT the source's: MSBuild only recompiles when an input
+                // is newer than its outputs, and an edited file can keep an old timestamp (restored, unzipped...).
+                File.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
+                _stamps[file] = stamp;
                 changed.Add(destination);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -203,7 +216,20 @@ public sealed class ShadowWorkspace
         }
 
         _known = seen;
+        foreach (var source in _stamps.Keys.Where(k => !File.Exists(k)).ToList()) _stamps.Remove(source);
         return changed;
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        try
+        {
+            return File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }
 

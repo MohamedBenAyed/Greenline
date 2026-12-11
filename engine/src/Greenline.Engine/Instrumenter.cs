@@ -30,7 +30,25 @@ public sealed class Instrumenter
     private readonly CoverageStore _store;
     private readonly Dictionary<string, bool> _attributeCache = new(StringComparer.Ordinal);
 
-    public Instrumenter(CoverageStore store) => _store = store;
+    private readonly string _sourceRoot;
+
+    /// <param name="sourceRoot">Shadow copy of the workspace: only code from files under it is tracked.</param>
+    public Instrumenter(CoverageStore store, string sourceRoot)
+    {
+        _store = store;
+        _sourceRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceRoot)) + Path.DirectorySeparatorChar;
+    }
+
+    /// <summary>
+    /// The user's own source files: under the workspace and not generated into bin/obj.
+    /// Excludes e.g. the Main method that Microsoft.NET.Test.Sdk compiles from the NuGet cache.
+    /// </summary>
+    private bool IsUserSource(string path)
+    {
+        if (!path.StartsWith(_sourceRoot, Paths.Comparison)) return false;
+        var segments = path[_sourceRoot.Length..].Split('/', '\\');
+        return !segments.Any(s => s.Equals("obj", StringComparison.OrdinalIgnoreCase) || s.Equals("bin", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Instruments every workspace assembly in the test project's output folder.
@@ -195,9 +213,11 @@ public sealed class Instrumenter
         foreach (var sp in debug.SequencePoints)
         {
             if (sp.IsHidden || sp.Document?.Url is null) continue;
+            var file = Paths.Normalize(sp.Document.Url);
+            if (!IsUserSource(file)) continue;
             if (!byOffset.TryGetValue(sp.Offset, out var target) || !seen.Add(target)) continue;
 
-            var id = _store.GetPointId(Paths.Normalize(sp.Document.Url), sp.StartLine);
+            var id = _store.GetPointId(file, sp.StartLine);
             activePoints.Add(id);
             probes.Add((target, id));
         }
