@@ -5,7 +5,7 @@ import { EngineClient } from './engineClient';
 import { Model } from './model';
 import { EngineMessage, TestDto } from './protocol';
 import { StatusBar } from './statusBar';
-import { TestTree } from './testTree';
+import { isTestExplorerWanted, TestExplorer, TestExplorerMode } from './testExplorer';
 
 const WATCH_GLOB = '**/*.{cs,fs,vb,csproj,fsproj,vbproj,props,targets,sln,slnx,json,config,resx,razor,cshtml,xaml,editorconfig}';
 const IGNORED = /[\\/](bin|obj|\.git|\.vs|node_modules|TestResults)[\\/]/i;
@@ -15,14 +15,53 @@ let client: EngineClient | undefined;
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Greenline');
   const model = new Model();
-  const controller = vscode.tests.createTestController('greenline', 'Greenline');
-  const tree = new TestTree(controller, model);
   const decorations = new CoverageDecorations(context, model);
   const status = new StatusBar(model);
   const diagnostics = vscode.languages.createDiagnosticCollection('greenline');
   let autoRun = config().get<boolean>('autoRun', true);
 
-  context.subscriptions.push(output, controller, tree, decorations, status, diagnostics);
+  const tree = new TestExplorer(
+    model,
+    (ids) => {
+      if (!client) {
+        start();
+      }
+      client?.send(ids === 'all' ? { type: 'runAll' } : { type: 'runTests', ids });
+    },
+    () => client?.send({ type: 'changed' }),
+  );
+
+  context.subscriptions.push(output, tree, decorations, status, diagnostics);
+
+  // ---- Test Explorer (off by default when C# Dev Kit is installed, to avoid duplicate tests) ----
+  const testExplorerMode = () => config().get<TestExplorerMode>('testExplorer', 'auto');
+  const syncTestExplorer = () => {
+    const mode = testExplorerMode();
+    tree.setEnabled(isTestExplorerWanted(mode));
+    if (mode === 'auto' && !tree.enabled && !context.globalState.get<boolean>('greenline.devKitNoticeShown')) {
+      context.globalState.update('greenline.devKitNoticeShown', true);
+      vscode.window
+        .showInformationMessage(
+          'Greenline: C# Dev Kit is installed, so Greenline does not add its tests to Test Explorer (they would appear twice). ' +
+            'Results stay visible in the editor gutter and the status bar.',
+          'Show in Test Explorer anyway',
+        )
+        .then((choice) => {
+          if (choice) {
+            config().update('testExplorer', 'on', vscode.ConfigurationTarget.Global);
+          }
+        });
+    }
+  };
+  syncTestExplorer();
+  context.subscriptions.push(
+    vscode.extensions.onDidChange(() => syncTestExplorer()),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('greenline.testExplorer')) {
+        syncTestExplorer();
+      }
+    }),
+  );
 
   const folder = vscode.workspace.workspaceFolders?.[0];
 
@@ -120,10 +159,17 @@ export function activate(context: vscode.ExtensionContext): void {
       case 'runStarted':
         tree.markRunning(message.ids);
         break;
-      case 'state':
+      case 'state': {
         model.update(message);
         tree.update(message);
+        const failed = message.ranIds
+          .map((id) => model.tests.get(id))
+          .filter((t): t is TestDto => !!t && (t.outcome === 'failed' || t.outcome === 'error'));
+        for (const t of failed) {
+          output.appendLine(`  ✗ ${t.className}.${t.label}: ${t.message?.split(/\r?\n/)[0] ?? 'failed'}`);
+        }
         break;
+      }
     }
   };
 
@@ -140,29 +186,6 @@ export function activate(context: vscode.ExtensionContext): void {
     watcher.onDidDelete(changed);
     context.subscriptions.push(watcher);
   }
-
-  // ---- Test Explorer run profile --------------------------------------------------------
-  controller.createRunProfile(
-    'Run (Greenline)',
-    vscode.TestRunProfileKind.Run,
-    (request) => {
-      if (!client) {
-        start();
-      }
-      if (!request.include && !request.exclude?.length) {
-        client?.send({ type: 'runAll' });
-        return;
-      }
-      const ids = tree.collectIds(request.include, request.exclude);
-      if (ids.length) {
-        client?.send({ type: 'runTests', ids });
-      }
-    },
-    true,
-  );
-  controller.refreshHandler = async () => {
-    client?.send({ type: 'changed' });
-  };
 
   // ---- commands -----------------------------------------------------------------------
   const goToTest = async (id: string) => {
@@ -237,6 +260,24 @@ export function activate(context: vscode.ExtensionContext): void {
         await goToTest(picked.id);
       }
     }),
+    vscode.commands.registerCommand('greenline.showFailingTests', async () => {
+      const failing = [...model.tests.values()].filter((t) => t.outcome === 'failed' || t.outcome === 'error');
+      if (!failing.length) {
+        vscode.window.showInformationMessage('Greenline: no failing test.');
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        failing.map((t) => ({
+          label: `$(error) ${t.className.split('.').pop()}.${t.label}`,
+          detail: t.message?.split(/\r?\n/)[0],
+          id: t.id,
+        })),
+        { title: `${failing.length} failing test(s)`, placeHolder: 'Select a test to open it', matchOnDetail: true },
+      );
+      if (picked) {
+        await goToTest(picked.id);
+      }
+    }),
     vscode.commands.registerCommand('greenline.runCoveringTests', () => {
       const tests = testsUnderCursor();
       if (!tests?.length) {
@@ -249,6 +290,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const items: (vscode.QuickPickItem & { command: string })[] = client
         ? [
             { label: '$(run-all) Run all tests', command: 'greenline.runAll' },
+            { label: '$(error) Show failing tests', command: 'greenline.showFailingTests' },
             { label: autoRun ? '$(debug-pause) Pause automatic runs' : '$(play) Resume automatic runs', command: 'greenline.toggleAutoRun' },
             { label: '$(eye) Show / hide coverage markers', command: 'greenline.toggleCoverage' },
             { label: '$(output) Show output', command: 'greenline.showOutput' },

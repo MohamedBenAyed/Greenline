@@ -105,6 +105,9 @@ export class CoverageDecorations implements vscode.Disposable {
       const run = `command:greenline.runTest?${encodeURIComponent(JSON.stringify([t.id]))}`;
       const time = t.durationMs !== undefined && t.durationMs !== null ? ` _${Math.round(t.durationMs)} ms_` : '';
       md.appendMarkdown(`${icon} [${escape(shortName(t))}](${goTo} "Go to test") [$(play)](${run} "Run")${time}\n\n`);
+      if ((t.outcome === 'failed' || t.outcome === 'error') && t.message) {
+        md.appendMarkdown(`> ${escape(t.message.split(/\r?\n/)[0].slice(0, 200))}\n\n`);
+      }
     }
     if (tests.length > shown.length) {
       md.appendMarkdown(`…and ${tests.length - shown.length} more (Ctrl+Alt+T)`);

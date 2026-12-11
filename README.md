@@ -28,6 +28,17 @@ Requires the .NET 8+ SDK.
 
 Requires the .NET 8+ SDK and Node.js 18+. To debug the extension, open `extension/` in VS Code and press **F5**.
 
+End-to-end tests run the engine on the xUnit, NUnit and MSTest solutions in `tests/fixtures`:
+
+```bash
+dotnet test tests/Greenline.E2E   # after build.sh / build.ps1
+```
+
+## Settings
+
+- `greenline.testExplorer`: `auto` (default) adds Greenline's tests to VS Code's Test Explorer, unless C# Dev Kit is installed: Dev Kit already lists the same tests, so they would appear twice. Results always show in the gutter, the hover and the status bar. **Greenline: Show failing tests** lists failures.
+- `greenline.runImpactedOnly`, `greenline.autoRun`, `greenline.solution`: see the Settings UI.
+
 ## How it works
 
 A C# engine (`Greenline.Engine`) syncs the workspace into a shadow copy, builds it, and instruments the assemblies with Mono.Cecil. It then runs `dotnet test` with a startup hook (`Greenline.Runtime`) that records which test executes which line. The TypeScript extension shows the results. The extension and engine talk over stdin/stdout: no network, no telemetry.

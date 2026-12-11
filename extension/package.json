@@ -60,6 +60,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "greenline.showFailingTests",
+        "title": "Show failing tests",
+        "category": "Greenline"
+      },
+      {
         "command": "greenline.toggleAutoRun",
         "title": "Pause / resume automatic runs",
         "category": "Greenline"
@@ -145,6 +150,21 @@
           "type": "boolean",
           "default": true,
           "description": "After the first full run, only run tests impacted by the change (based on per-test coverage). Failing and new tests always run."
+        },
+        "greenline.testExplorer": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Show Greenline's tests in Test Explorer, unless C# Dev Kit is installed (it already lists them).",
+            "Always show Greenline's tests in Test Explorer.",
+            "Never: results only in the editor gutter, hover and status bar."
+          ],
+          "default": "auto",
+          "description": "Whether Greenline adds its tests to VS Code's Test Explorer."
         },
         "greenline.solution": {
           "type": "string",

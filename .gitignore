@@ -4,3 +4,4 @@ extension/out/
 extension/engine/
 extension/node_modules/
 *.vsix
+e2e-results/
