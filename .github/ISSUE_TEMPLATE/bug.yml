@@ -1,0 +1,98 @@
+name: Bug
+description: Something doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The Greenline output (View → Output → "Greenline") is the most useful thing to include.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a solution with ...
+        2. Edit ... and save
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Greenline output
+      description: Copy the "Greenline" output channel. Remove anything confidential.
+      render: text
+
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Test framework
+      multiple: true
+      options:
+        - xUnit v2
+        - xUnit v3
+        - NUnit
+        - MSTest
+        - TUnit
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Test platform
+      options:
+        - VSTest (Microsoft.NET.Test.Sdk)
+        - Microsoft.Testing.Platform
+        - I don't know
+
+  - type: input
+    id: greenline-version
+    attributes:
+      label: Greenline version
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: dotnet
+    attributes:
+      label: .NET SDK version
+      description: Output of `dotnet --version` in the project folder.
+      placeholder: 10.0.100
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: vscode
+    attributes:
+      label: VS Code version
+      placeholder: 1.107.0
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Project setup
+      description: Anything unusual. Number of projects, multi-target, central package management, artifacts layout, Directory.Build.props, global.json…
