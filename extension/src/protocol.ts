@@ -47,6 +47,15 @@ export interface RunStartedMessage {
   ids: string[];
 }
 
+/** Sent as soon as one test project finishes with failures, before the other projects are done. */
+export interface TestsFailedMessage {
+  type: 'testsFailed';
+  project: string;
+  ids: string[];
+  /** Set when the project's tests could not run at all (no result produced). */
+  error?: string;
+}
+
 export interface ProblemMessage {
   type: 'problem';
   code: 'noTestProject' | 'sdkMissing' | 'unsupportedProject' | 'trxMissing';
@@ -59,7 +68,7 @@ export interface LogMessage {
   message: string;
 }
 
-export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | LogMessage | ProblemMessage;
+export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | TestsFailedMessage | LogMessage | ProblemMessage;
 
 export type ClientMessage =
   | {

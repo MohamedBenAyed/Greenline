@@ -279,7 +279,14 @@ public sealed class GreenlineEngine : IDisposable
             await throttle.WaitAsync(ct);
             try
             {
-                return await _runner.RunAsync(w.Project, w.Everything ? null : w.Ids, pointCount, ct);
+                var output = await _runner.RunAsync(w.Project, w.Everything ? null : w.Ids, pointCount, ct);
+                // Tell the extension right away, without waiting for the other projects.
+                var failed = output.Results.Where(r => r.Outcome == "failed").Select(r => r.FullName).ToList();
+                if (failed.Count > 0 || output.Error != null)
+                {
+                    _protocol.Send(new { type = "testsFailed", project = w.Project.Name, ids = failed, error = output.Error });
+                }
+                return output;
             }
             finally
             {

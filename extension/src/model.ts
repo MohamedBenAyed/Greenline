@@ -9,6 +9,9 @@ export function normalizePath(p: string): string {
 
 export type LineStatus = 'passing' | 'failing' | 'pending' | 'uncovered';
 
+/** passing = green, failing = red, broken = orange (build failed or tests could not run). */
+export type Verdict = 'passing' | 'failing' | 'broken' | 'none';
+
 /** Latest snapshot received from the engine. */
 export class Model {
   readonly tests = new Map<string, TestDto>();
@@ -71,6 +74,21 @@ export class Model {
       }
     }
     return anyRun ? 'passing' : 'pending';
+  }
+
+  /**
+   * Overall result of the known tests. 'error' outcomes only come from a project whose tests could not run
+   * (the engine maps TRX errors to 'failed'), so they make the verdict 'broken'.
+   */
+  verdict(): Verdict {
+    let failed = false;
+    let passed = false;
+    for (const t of this.tests.values()) {
+      if (t.outcome === 'error') return 'broken';
+      if (t.outcome === 'failed') failed = true;
+      else if (t.outcome === 'passed') passed = true;
+    }
+    return failed ? 'failing' : passed ? 'passing' : 'none';
   }
 
   counts(): { passed: number; failed: number; notRun: number; total: number } {
