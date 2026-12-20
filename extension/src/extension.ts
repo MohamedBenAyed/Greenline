@@ -214,9 +214,20 @@ export function activate(context: vscode.ExtensionContext): void {
       case 'runStarted':
         tree.markRunning(message.ids);
         break;
+      case 'testsFailed':
+        status.testsFailed(message);
+        output.appendLine(
+          message.error
+            ? `[Greenline] ${message.project}: tests could not run: ${message.error.split(/\r?\n/)[0]}`
+            : `[Greenline] ${message.project}: ${message.ids.length} failing test(s)`,
+        );
+        break;
       case 'state': {
         model.update(message);
         tree.update(message);
+        if (message.ranIds.length > 0) {
+          status.runFinished();
+        }
         const failed = message.ranIds
           .map((id) => model.tests.get(id))
           .filter((t): t is TestDto => !!t && (t.outcome === 'failed' || t.outcome === 'error'));
@@ -276,6 +287,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       model.clear();
+      status.resetVerdict();
       client.send({ type: 'clean' });
     }),
     vscode.commands.registerCommand('greenline.runAll', () => {

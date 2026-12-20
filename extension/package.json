@@ -242,6 +242,15 @@
         }
       },
       {
+        "id": "greenline.statusBarPassing",
+        "description": "Text and icon of the Greenline status bar entry when every test passes",
+        "defaults": {
+          "dark": "#3fb950",
+          "light": "#1a7f37",
+          "highContrast": "#3fb950"
+        }
+      },
+      {
         "id": "greenline.uncovered",
         "description": "Line not covered by any test",
         "defaults": {

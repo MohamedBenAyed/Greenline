@@ -6,6 +6,7 @@ Greenline runs your .NET tests continuously in VS Code: on every save it builds,
 
 - **Gutter markers**: green (covered, passing), red (covered by a failing test), grey (not covered).
 - **Per-test coverage**: hover a line to see which tests run it, then open or run them (`Ctrl+Alt+T`).
+- **Status bar verdict**: green when every test passes, red as soon as one test fails, orange when the build fails or the tests can't run. The last verdict stays visible while the next run is in progress. To change the green, set `greenline.statusBarPassing` in `workbench.colorCustomizations`.
 - **Impacted tests only**: after the first full run, only the tests affected by your change run.
 - **Non-intrusive**: everything happens in a shadow copy, so your `bin/obj` folders are never touched.
 

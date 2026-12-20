@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { Model } from './model';
-import { StatusMessage } from './protocol';
+import { Model, Verdict } from './model';
+import { StatusMessage, TestsFailedMessage } from './protocol';
 
 const BUSY = new Set(['starting', 'syncing', 'building', 'instrumenting', 'running']);
 
@@ -8,6 +8,12 @@ export class StatusBar implements vscode.Disposable {
   private readonly item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   private state: StatusMessage['state'] | 'stopped' = 'stopped';
   private message = '';
+  /** Last verdict: stays visible while a new cycle runs, until a new result replaces it. */
+  private verdict: Verdict = 'none';
+  /** The current cycle built successfully (tests are instrumented or running). */
+  private buildOk = false;
+  /** Orange was set during the current cycle: a failing test must not turn it red. */
+  private brokenThisCycle = false;
 
   constructor(private readonly model: Model) {
     this.item.command = 'greenline.menu';
@@ -19,13 +25,67 @@ export class StatusBar implements vscode.Disposable {
   setStatus(status: StatusMessage): void {
     this.state = status.state;
     this.message = status.message ?? '';
+    switch (status.state) {
+      case 'syncing':
+        this.buildOk = false;
+        this.brokenThisCycle = false;
+        break;
+      case 'instrumenting':
+        this.buildOk = true;
+        break;
+      case 'buildFailed':
+      case 'error':
+        this.setBroken();
+        break;
+      case 'idle':
+      case 'paused':
+        // The cycle built but ended without running tests (e.g. no impacted test): show the known results.
+        if (this.buildOk && !this.brokenThisCycle) {
+          this.verdict = this.model.verdict();
+        }
+        this.buildOk = false;
+        break;
+    }
+    this.render();
+  }
+
+  /** A test project finished with failures: show it now, without waiting for the other projects. */
+  testsFailed(message: TestsFailedMessage): void {
+    if (!this.buildOk) {
+      return;
+    }
+    if (message.error) {
+      this.setBroken();
+    } else if (!this.brokenThisCycle) {
+      this.verdict = 'failing';
+    }
+    this.render();
+  }
+
+  /** A test run ended and the model holds its results. */
+  runFinished(): void {
+    if (!this.brokenThisCycle) {
+      this.verdict = this.model.verdict();
+    }
     this.render();
   }
 
   setStopped(reason = 'Engine stopped'): void {
     this.state = 'stopped';
     this.message = reason;
+    this.resetVerdict();
+  }
+
+  resetVerdict(): void {
+    this.verdict = 'none';
+    this.buildOk = false;
+    this.brokenThisCycle = false;
     this.render();
+  }
+
+  private setBroken(): void {
+    this.verdict = 'broken';
+    this.brokenThisCycle = true;
   }
 
   private render(): void {
@@ -42,11 +102,14 @@ export class StatusBar implements vscode.Disposable {
     this.item.text = `${icon} Greenline${counts}`;
     this.item.tooltip = `Greenline: ${this.message || this.state}\nClick for actions`;
 
-    if (this.state === 'buildFailed' || this.state === 'error' || failed > 0) {
-      this.item.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-    } else {
-      this.item.backgroundColor = undefined;
-    }
+    // VS Code only allows the error and warning backgrounds on a status bar entry: green is a text colour.
+    this.item.backgroundColor =
+      this.verdict === 'broken'
+        ? new vscode.ThemeColor('statusBarItem.warningBackground')
+        : this.verdict === 'failing'
+          ? new vscode.ThemeColor('statusBarItem.errorBackground')
+          : undefined;
+    this.item.color = this.verdict === 'passing' ? new vscode.ThemeColor('greenline.statusBarPassing') : undefined;
   }
 
   dispose(): void {
