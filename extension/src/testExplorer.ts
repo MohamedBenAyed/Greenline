@@ -38,6 +38,11 @@ export class TestExplorer implements vscode.Disposable {
     return this.controller !== undefined;
   }
 
+  /** Ids of the tests listed in Test Explorer, undefined when Greenline is not in it. */
+  listedTests(): string[] | undefined {
+    return this.tree?.collectIds(undefined, undefined);
+  }
+
   setEnabled(enabled: boolean): void {
     if (enabled && !this.controller) {
       const controller = vscode.tests.createTestController('greenline', 'Greenline');

@@ -413,6 +413,7 @@ export function activate(context: vscode.ExtensionContext): GreenlineTestApi | u
   return testing
     ? {
         markers: (uri) => appliedMarkers.get(uri.toString()) ?? [],
+        testExplorerTests: () => tree.listedTests(),
         engineLog: () => engineLog.join('\n'),
       }
     : undefined;
