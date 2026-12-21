@@ -14,11 +14,19 @@ Supports xUnit (v2 and v3), NUnit and MSTest, on VSTest or Microsoft.Testing.Pla
 
 ## Install
 
-1. Download `greenline-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Greenline/releases).
-2. Run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
-3. Open a .NET folder and trust it (Workspace Trust).
+1. In VS Code, open the Extensions view, search for **Greenline** (publisher `mohamedbenayed`) and install it. Or run:
+
+   ```bash
+   code --install-extension mohamedbenayed.greenline --pre-release
+   ```
+
+2. Open a .NET folder and trust it (Workspace Trust).
+
+Greenline is on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mohamedbenayed.greenline). Versions before 1.0.0 are published as pre-releases.
 
 Requires the .NET 8+ SDK. Greenline checks for it at startup and tells you what to install if it's missing.
+
+To install without the Marketplace, download `greenline-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Greenline/releases) and run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
 
 ## Build from source
 
