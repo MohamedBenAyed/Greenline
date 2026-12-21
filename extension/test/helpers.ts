@@ -32,17 +32,33 @@ export function lineOf(document: vscode.TextDocument, marker: string): number {
 
 /** Waits until the tests ran and the document has its final markers. */
 export async function waitForResults(api: GreenlineTestApi, document: vscode.TextDocument): Promise<void> {
-  const deadline = Date.now() + FIRST_RUN_TIMEOUT_MS;
-  for (;;) {
-    const markers = api.markers(document.uri);
-    if (markers.some((m) => m.status === 'passing') && !markers.some((m) => m.status === 'pending')) {
-      return;
-    }
+  await waitUntil(
+    () => {
+      const markers = api.markers(document.uri);
+      return markers.some((m) => m.status === 'passing') && !markers.some((m) => m.status === 'pending');
+    },
+    () => `No test results in the editor.\nMarkers: ${JSON.stringify(api.markers(document.uri))}\n${engineLog(api)}`,
+    FIRST_RUN_TIMEOUT_MS,
+  );
+}
+
+export async function waitUntil(condition: () => boolean, explain: () => string, timeoutMs = 30_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
     if (Date.now() > deadline) {
-      assert.fail(`No test results in the editor.\nMarkers: ${JSON.stringify(markers)}\nEngine log:\n${api.engineLog() || '(engine not started)'}`);
+      assert.fail(explain());
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+export function engineLog(api: GreenlineTestApi): string {
+  return `Engine log:\n${api.engineLog() || '(engine not started)'}`;
+}
+
+/** Changes a greenline.* user setting. undefined restores the default. */
+export async function setSetting(name: string, value: unknown): Promise<void> {
+  await vscode.workspace.getConfiguration('greenline').update(name, value, vscode.ConfigurationTarget.Global);
 }
 
 export function markerAt(api: GreenlineTestApi, document: vscode.TextDocument, marker: string): Marker {

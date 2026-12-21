@@ -7,6 +7,8 @@
 export interface GreenlineTestApi {
   /** Gutter markers last sent to the editor for a file, ordered by line. */
   markers(uri: { toString(): string }): readonly Marker[];
+  /** Ids of the tests Greenline lists in Test Explorer, undefined when it does not add itself there. */
+  testExplorerTests(): readonly string[] | undefined;
   /** Everything the engine reported so far, to explain a failed test in CI. */
   engineLog(): string;
 }
