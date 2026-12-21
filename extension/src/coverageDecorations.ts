@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { LineStatus, Model } from './model';
 import { TestDto } from './protocol';
+import { Marker } from './testApi';
 
 const ICONS: Record<LineStatus, string> = {
   passing: 'media/passing.svg',
@@ -21,6 +22,8 @@ export class CoverageDecorations implements vscode.Disposable {
   private readonly types: Record<LineStatus, vscode.TextEditorDecorationType>;
   private readonly subscriptions: vscode.Disposable[] = [];
   private visible = true;
+  /** Set by the automated tests only: receives the markers sent to an editor. */
+  onApplied: ((uri: vscode.Uri, markers: Marker[]) => void) | undefined;
 
   constructor(context: vscode.ExtensionContext, private readonly model: Model) {
     const make = (status: LineStatus) =>
@@ -91,6 +94,17 @@ export class CoverageDecorations implements vscode.Disposable {
     }
 
     (Object.keys(this.types) as LineStatus[]).forEach((status) => editor.setDecorations(this.types[status], buckets[status]));
+
+    this.onApplied?.(
+      editor.document.uri,
+      (Object.keys(buckets) as LineStatus[]).flatMap((status) =>
+        buckets[status].map((d) => ({
+          line: d.range.start.line + 1,
+          status,
+          hover: (d.hoverMessage as vscode.MarkdownString).value,
+        })),
+      ),
+    );
   }
 
   private hover(tests: TestDto[]): vscode.MarkdownString {
