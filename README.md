@@ -35,6 +35,12 @@ End-to-end tests run the engine on the xUnit, NUnit and MSTest solutions in `tes
 dotnet test tests/Greenline.E2E   # after build.sh / build.ps1
 ```
 
+Extension tests run the extension in a real VS Code (downloaded on first use), on the same fixtures:
+
+```bash
+cd extension && npm test          # after build.sh / build.ps1
+```
+
 ## Settings
 
 - `greenline.testExplorer`: `auto` (default) adds Greenline's tests to VS Code's Test Explorer, unless C# Dev Kit is installed: Dev Kit already lists the same tests, so they would appear twice. Results always show in the gutter, the hover and the status bar. **Greenline: Show failing tests** lists failures.

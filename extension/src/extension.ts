@@ -6,6 +6,7 @@ import { Model } from './model';
 import { checkDotnetSdk, DOTNET_DOWNLOAD_URL, showSdkProblem } from './prerequisites';
 import { EngineMessage, TestDto } from './protocol';
 import { StatusBar } from './statusBar';
+import { GreenlineTestApi, Marker } from './testApi';
 import { isTestExplorerWanted, TestExplorer, TestExplorerMode } from './testExplorer';
 
 const WATCH_GLOB = '**/*.{cs,fs,vb,csproj,fsproj,vbproj,props,targets,sln,slnx,json,config,resx,razor,cshtml,xaml,editorconfig}';
@@ -13,13 +14,21 @@ const IGNORED = /[\\/](bin|obj|\.git|\.vs|node_modules|TestResults)[\\/]/i;
 
 let client: EngineClient | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): GreenlineTestApi | undefined {
   const output = vscode.window.createOutputChannel('Greenline');
   const model = new Model();
   const decorations = new CoverageDecorations(context, model);
   const status = new StatusBar(model);
   const diagnostics = vscode.languages.createDiagnosticCollection('greenline');
   let autoRun = config().get<boolean>('autoRun', true);
+
+  // ---- automated tests only ---------------------------------------------------------------
+  const testing = context.extensionMode === vscode.ExtensionMode.Test;
+  const appliedMarkers = new Map<string, Marker[]>();
+  const engineLog: string[] = [];
+  if (testing) {
+    decorations.onApplied = (uri, markers) => appliedMarkers.set(uri.toString(), markers.sort((a, b) => a.line - b.line));
+  }
 
   const tree = new TestExplorer(
     model,
@@ -107,6 +116,10 @@ export function activate(context: vscode.ExtensionContext): void {
     client = engine;
 
     engine.onMessage((message) => handle(message));
+    if (testing) {
+      engine.onMessage((message) => engineLog.push(describe(message)));
+      engine.onExit((code) => engineLog.push(`[exit] ${code}`));
+    }
     engine.onExit((code) => {
       if (client === engine) {
         // Not stopped by us: tell the user instead of failing silently.
@@ -396,6 +409,13 @@ export function activate(context: vscode.ExtensionContext): void {
   } else {
     status.setStopped('Not started (greenline.autoStart is off)');
   }
+
+  return testing
+    ? {
+        markers: (uri) => appliedMarkers.get(uri.toString()) ?? [],
+        engineLog: () => engineLog.join('\n'),
+      }
+    : undefined;
 }
 
 export function deactivate(): void {
@@ -405,6 +425,24 @@ export function deactivate(): void {
 
 function config(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration('greenline');
+}
+
+/** One log line per engine message, for the automated tests. */
+function describe(message: EngineMessage): string {
+  switch (message.type) {
+    case 'status':
+      return `[status] ${message.state} ${message.message ?? ''}`;
+    case 'log':
+      return message.message;
+    case 'problem':
+      return `[problem] ${message.code}: ${message.message}`;
+    case 'buildFailed':
+      return `[buildFailed] ${message.output}`;
+    case 'state':
+      return `[state] ${message.tests.length} tests, ${message.ranIds.length} ran, ${message.coverage.files.length} files covered`;
+    default:
+      return `[${message.type}] ${message.ids.length} tests`;
+  }
 }
 
 function icon(t: TestDto): string {

@@ -1,6 +1,8 @@
 bin/
 obj/
 extension/out/
+extension/out-test/
+extension/.vscode-test/
 extension/engine/
 extension/node_modules/
 *.vsix
