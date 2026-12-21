@@ -61,6 +61,10 @@ Greenline builds and runs the code of the opened folder, so only use it on code 
 - Microsoft.Testing.Platform projects need the `Microsoft.Testing.Extensions.TrxReport` package (included by MSTest.Sdk). Without the VSTest bridge (MSTest, NUnit), Greenline reruns the whole project instead of only the impacted tests. TUnit is not tested yet.
 - No debugging: use C# Dev Kit for that.
 
+## Support
+
+Questions, bug reports, and how to copy the Greenline output or clean the shadow copy: see [SUPPORT.md](SUPPORT.md).
+
 ## License
 
 [MIT](LICENSE)
