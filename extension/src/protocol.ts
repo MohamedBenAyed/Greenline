@@ -34,6 +34,8 @@ export interface StatusMessage {
   type: 'status';
   state: 'starting' | 'syncing' | 'building' | 'buildFailed' | 'instrumenting' | 'running' | 'idle' | 'paused' | 'error';
   message?: string;
+  /** Errors about the shadow copy folder: decides which action the popup offers. */
+  code?: 'shadowNotOwned' | 'shadowUnmarked' | 'shadowInUse';
 }
 
 export interface BuildFailedMessage {
@@ -86,5 +88,6 @@ export type ClientMessage =
   | { type: 'runAll' }
   | { type: 'runTests'; ids: string[] }
   | { type: 'setAutoRun'; value: boolean }
-  | { type: 'clean' }
+  /** force: also delete a folder whose marker is gone (the user agreed). Ignored for a custom greenline.shadowRoot. */
+  | { type: 'clean'; force?: boolean }
   | { type: 'shutdown' };

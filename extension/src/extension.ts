@@ -4,7 +4,7 @@ import { CoverageDecorations } from './coverageDecorations';
 import { EngineClient } from './engineClient';
 import { Model } from './model';
 import { checkDotnetSdk, DOTNET_DOWNLOAD_URL, showSdkProblem } from './prerequisites';
-import { EngineMessage, TestDto } from './protocol';
+import { EngineMessage, StatusMessage, TestDto } from './protocol';
 import { StatusBar } from './statusBar';
 import { GreenlineTestApi, Marker } from './testApi';
 import { isTestExplorerWanted, TestExplorer, TestExplorerMode } from './testExplorer';
@@ -160,17 +160,39 @@ export function activate(context: vscode.ExtensionContext): GreenlineTestApi | u
     status.setStopped();
   };
 
+  const cleanShadowCopy = (force = false) => {
+    model.clear();
+    status.resetVerdict();
+    client?.send({ type: 'clean', force });
+  };
+
+  const showError = async (message: StatusMessage) => {
+    const repair = message.code === 'shadowUnmarked' ? 'Delete folder and restart' : message.code === 'shadowInUse' ? 'Clean again' : undefined;
+    const actions = repair ? [repair, 'Show output'] : ['Show output'];
+    const choice = await vscode.window.showErrorMessage(`Greenline: ${message.message ?? 'unexpected error'}`, ...actions);
+    if (choice === 'Show output') {
+      output.show(true);
+    } else if (choice === 'Clean again') {
+      cleanShadowCopy();
+    } else if (choice === 'Delete folder and restart') {
+      const confirmed = await vscode.window.showWarningMessage(
+        "Delete Greenline's shadow copy folder?",
+        { modal: true, detail: message.message },
+        'Delete',
+      );
+      if (confirmed === 'Delete') {
+        cleanShadowCopy(true);
+      }
+    }
+  };
+
   const handle = (message: EngineMessage) => {
     switch (message.type) {
       case 'status':
         status.setStatus(message);
         if (message.state === 'error') {
           tree.endRun(message.message);
-          vscode.window.showErrorMessage(`Greenline: ${message.message ?? 'unexpected error'}`, 'Show output').then((choice) => {
-            if (choice) {
-              output.show(true);
-            }
-          });
+          void showError(message);
         }
         if (message.state === 'instrumenting') {
           diagnostics.clear();
@@ -299,9 +321,7 @@ export function activate(context: vscode.ExtensionContext): GreenlineTestApi | u
         vscode.window.showInformationMessage('Greenline: start the engine first.');
         return;
       }
-      model.clear();
-      status.resetVerdict();
-      client.send({ type: 'clean' });
+      cleanShadowCopy();
     }),
     vscode.commands.registerCommand('greenline.runAll', () => {
       if (!client) {

@@ -22,6 +22,7 @@ public sealed class GreenlineEngine : IDisposable
     private readonly TestRunner _runner;
     private readonly PathMapper _mapper;
     private readonly SemaphoreSlim _signal = new(0);
+    private readonly string _shadowRoot;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _pendingChanges = new(Paths.Comparer);
@@ -42,9 +43,10 @@ public sealed class GreenlineEngine : IDisposable
         _autoRun = options.AutoRun;
 
         var shadowRoot = options.ResolveShadowRoot();
-        ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot);
+        ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot, options.UsesDefaultShadowRoot);
         // Resolve symlinks (macOS /var → /private/var) so paths match what the compiler writes in PDBs.
         shadowRoot = Paths.RealPath(shadowRoot);
+        _shadowRoot = shadowRoot;
         var stateDirectory = Path.Combine(shadowRoot, "state");
         _shadow = new ShadowWorkspace(options.WorkspaceRoot, Path.Combine(shadowRoot, "src"));
         _store = new CoverageStore(Path.Combine(stateDirectory, "points.json"));
@@ -61,10 +63,10 @@ public sealed class GreenlineEngine : IDisposable
         Log.Write($"Shadow copy: {_shadow.Root}");
     }
 
-    public EngineOptions Options => _options;
-
     /// <summary>Deletes the shadow copy (build outputs, instrumented binaries, coverage map).</summary>
-    public static void CleanShadowCopy(EngineOptions options) => ShadowRootGuard.Delete(options.ResolveShadowRoot());
+    /// <param name="force">The user agreed to delete a folder without marker. Ignored for a folder set with greenline.shadowRoot.</param>
+    public static void CleanShadowCopy(EngineOptions options, bool force) =>
+        ShadowRootGuard.Delete(options.ResolveShadowRoot(), adoptUnmarked: force && options.UsesDefaultShadowRoot);
 
     public void Start()
     {
@@ -154,6 +156,7 @@ public sealed class GreenlineEngine : IDisposable
         var automatic = (request.Changed || request.Initial) && autoRun;
 
         _protocol.Status("syncing", request.Initial ? "Copying workspace…" : "Syncing changes…");
+        ShadowRootGuard.EnsureMarked(_shadowRoot);
         var changed = await Task.Run(() => _shadow.Sync(), ct);
         _pendingChanges.UnionWith(changed);
         if (changed.Any(Paths.IsProjectFile)) _structureDirty = true;

@@ -48,6 +48,21 @@ public static class FileWalker
     }
 }
 
+/// <summary>The shadow copy folder can't be used. <see cref="Code"/> tells the extension which action to offer.</summary>
+public sealed class ShadowRootException(string code, string message) : InvalidOperationException(message)
+{
+    /// <summary>A folder chosen by the user, with files Greenline did not create: never deleted.</summary>
+    public const string NotOwned = "shadowNotOwned";
+
+    /// <summary>Greenline's own location, but the marker is gone (partial delete): can be deleted if the user agrees.</summary>
+    public const string Unmarked = "shadowUnmarked";
+
+    /// <summary>Some files could not be deleted. The marker is still there, so cleaning again works.</summary>
+    public const string InUse = "shadowInUse";
+
+    public string Code { get; } = code;
+}
+
 /// <summary>
 /// Protects the shadow copy folder: Greenline only ever writes into, or deletes, a folder it created itself
 /// (marked with <see cref="MarkerFileName"/>), never a drive root and never a folder overlapping the workspace.
@@ -57,7 +72,11 @@ public static class ShadowRootGuard
 {
     public const string MarkerFileName = ".greenline-shadow";
 
-    public static void Prepare(string shadowRoot, string workspaceRoot)
+    private const int DeleteAttempts = 10;
+    private static readonly TimeSpan DeleteRetryDelay = TimeSpan.FromMilliseconds(500);
+
+    /// <param name="isDefaultLocation">The folder was computed by Greenline, not chosen with greenline.shadowRoot.</param>
+    public static void Prepare(string shadowRoot, string workspaceRoot, bool isDefaultLocation)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(shadowRoot));
         var workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
@@ -68,52 +87,131 @@ public static class ShadowRootGuard
                 $"Refusing to use '{root}' as shadow copy folder: it is a drive root or overlaps the workspace.");
         }
 
-        var marker = Path.Combine(root, MarkerFileName);
-        if (Directory.Exists(root))
+        if (Directory.Exists(root) && !IsOwned(root) && Directory.EnumerateFileSystemEntries(root).Any())
         {
-            if (!File.Exists(marker) && Directory.EnumerateFileSystemEntries(root).Any())
-            {
-                throw new InvalidOperationException(
-                    $"Refusing to use '{root}' as shadow copy folder: it is not empty and was not created by Greenline.");
-            }
-        }
-        else if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(root);
-        }
-        else
-        {
-            Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            throw isDefaultLocation
+                ? new ShadowRootException(ShadowRootException.Unmarked,
+                    $"The shadow copy folder '{root}' was only partly deleted, so Greenline can't use it. " +
+                    "It is reserved for Greenline's copy of your workspace: delete it to start again. Your own files are not affected.")
+                : new ShadowRootException(ShadowRootException.NotOwned,
+                    $"Refusing to use '{root}' as shadow copy folder: it is not empty and was not created by Greenline. " +
+                    "Set greenline.shadowRoot to an empty or new folder.");
         }
 
-        if (!File.Exists(marker))
+        EnsureMarked(root);
+    }
+
+    /// <summary>
+    /// Creates the folder and its marker if they are missing. Only for a folder already accepted by <see cref="Prepare"/>:
+    /// the user can delete it while the engine runs, and it must not come back without its marker.
+    /// </summary>
+    public static void EnsureMarked(string root)
+    {
+        if (!Directory.Exists(root))
         {
-            File.WriteAllText(marker, "Created by the Greenline VS Code extension (shadow copy). Safe to delete.");
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(root);
+            else Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        if (!IsOwned(root))
+        {
+            File.WriteAllText(MarkerPath(root), "Created by the Greenline VS Code extension (shadow copy). Safe to delete.");
         }
     }
 
-    public static bool IsOwned(string root) => File.Exists(Path.Combine(root, MarkerFileName));
+    public static bool IsOwned(string root) => File.Exists(MarkerPath(root));
 
-    /// <summary>Deletes the whole shadow copy, only if Greenline created it.</summary>
-    public static void Delete(string shadowRoot)
+    /// <summary>
+    /// Deletes the whole shadow copy, only if Greenline created it. The marker goes last: if a file can't be deleted,
+    /// the folder is still recognized and can be cleaned again.
+    /// </summary>
+    /// <param name="adoptUnmarked">The user agreed to delete this folder although its marker is gone. Default location only.</param>
+    /// <exception cref="ShadowRootException">Some files are still in use.</exception>
+    public static void Delete(string shadowRoot, bool adoptUnmarked = false)
     {
         var root = Path.GetFullPath(shadowRoot);
         if (!Directory.Exists(root)) return;
         if (!IsOwned(root))
         {
-            Log.Write($"Not deleting '{root}': no {MarkerFileName} marker.");
-            return;
+            // Never through a link: it could lead to a folder that has nothing to do with Greenline.
+            if (!adoptUnmarked || IsLink(new DirectoryInfo(root)))
+            {
+                Log.Write($"Not deleting '{root}': no {MarkerFileName} marker.");
+                return;
+            }
+            EnsureMarked(root);
+        }
+
+        for (var attempt = 1; ; attempt++)
+        {
+            string? blocked = null;
+            foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos().ToList())
+            {
+                if (entry.Name != MarkerFileName) DeleteTree(entry, ref blocked);
+            }
+            if (blocked == null) break;
+
+            if (attempt == DeleteAttempts)
+            {
+                throw new ShadowRootException(ShadowRootException.InUse,
+                    $"The shadow copy could not be fully deleted: '{blocked}' is in use or protected. " +
+                    "Close the programs using it (running \"dotnet build-server shutdown\" can help), then clean again.");
+            }
+            // Test hosts and build servers can hold files for a moment after they are stopped.
+            Thread.Sleep(DeleteRetryDelay);
         }
 
         try
         {
-            Directory.Delete(root, recursive: true);
+            File.Delete(MarkerPath(root));
+            Directory.Delete(root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Write($"Could not fully delete shadow copy: {ex.Message}");
+            // An empty folder is accepted by Prepare: nothing is lost.
+            Log.Write($"Could not delete the empty folder '{root}': {ex.Message}");
         }
     }
+
+    /// <summary>Deletes everything it can, read-only files included. <paramref name="blocked"/>: first path that could not be deleted.</summary>
+    public static void DeleteTree(FileSystemInfo entry, ref string? blocked)
+    {
+        try
+        {
+            var isLink = IsLink(entry);
+            // Copies of read-only files are read-only too, and Windows refuses to delete those.
+            if (OperatingSystem.IsWindows() && !isLink && entry.Attributes.HasFlag(FileAttributes.ReadOnly))
+            {
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+            }
+
+            // A link is removed, never followed.
+            if (entry is DirectoryInfo directory && !isLink)
+            {
+                string? inside = null;
+                foreach (var child in directory.EnumerateFileSystemInfos().ToList()) DeleteTree(child, ref inside);
+                if (inside != null)
+                {
+                    blocked ??= inside;
+                    return;
+                }
+            }
+
+            entry.Delete();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // already gone
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            blocked ??= entry.FullName;
+        }
+    }
+
+    private static string MarkerPath(string root) => Path.Combine(root, MarkerFileName);
+
+    private static bool IsLink(FileSystemInfo entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
     private static bool IsSameOrInside(string path, string parent) =>
         path.Equals(parent, Paths.Comparison)
@@ -145,14 +243,9 @@ public sealed class ShadowWorkspace
         _known = null;
         _stamps.Clear();
         if (!Directory.Exists(Root)) return;
-        try
-        {
-            Directory.Delete(Root, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Write($"Could not fully clean shadow copy: {ex.Message}");
-        }
+        string? blocked = null;
+        ShadowRootGuard.DeleteTree(new DirectoryInfo(Root), ref blocked);
+        if (blocked != null) Log.Write($"Could not fully clean shadow copy: '{blocked}' is in use or protected.");
     }
 
     /// <summary>Copies new/changed files, deletes removed ones. Returns changed shadow paths.</summary>
