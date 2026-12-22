@@ -13,6 +13,8 @@ public class CalculatorTests
     [Fact]
     public async Task AddLaterAsync_returns_the_sum() => Assert.Equal(7, await Calculator.AddLaterAsync(3, 4));
 
+    // Fails on purpose: Square(3) is 9, not 10. The E2E suite (FrameworkTests, ContinuousTests)
+    // needs one red test to check failure reporting and coverage of a failing test. Do not fix.
     [Fact]
     public void Square_fails_on_purpose() => Assert.Equal(10, Calculator.Square(3));
 
