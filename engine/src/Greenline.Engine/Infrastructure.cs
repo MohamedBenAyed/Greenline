@@ -32,7 +32,8 @@ public sealed class Protocol
         }
     }
 
-    public void Status(string state, string? message = null) => Send(new { type = "status", state, message });
+    /// <param name="code">For errors the extension can help with (see <see cref="ShadowRootException"/>).</param>
+    public void Status(string state, string? message = null, string? code = null) => Send(new { type = "status", state, message, code });
 
     /// <summary>A line for the user's "Greenline" output channel (sent once, not also to stderr).</summary>
     public void Log(string message) => Send(new { type = "log", message = $"[{DateTime.Now:HH:mm:ss}] {message}" });
@@ -94,6 +95,9 @@ public sealed record EngineOptions(
             Str("dotnetPath") ?? "dotnet",
             Str("shadowRoot"));
     }
+
+    /// <summary>greenline.shadowRoot is not set: the folder is in the temp directory and only Greenline uses it.</summary>
+    public bool UsesDefaultShadowRoot => ShadowRoot == null;
 
     public string ResolveShadowRoot()
     {

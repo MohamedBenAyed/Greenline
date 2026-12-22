@@ -116,6 +116,13 @@ public sealed class EngineSession : IDisposable
 
     public static EngineSession Start(FixtureWorkspace workspace, ITestOutputHelper output, bool impactedOnly = true)
     {
+        var root = Path.Combine(Path.GetTempPath(), "greenline-e2e-shadow", Guid.NewGuid().ToString("N")[..12]);
+        return Start(workspace, output, root, tempDirectory: null, impactedOnly);
+    }
+
+    /// <summary>With a chosen shadow copy folder, or null to let the engine create its default one in <paramref name="tempDirectory"/>.</summary>
+    public static EngineSession Start(FixtureWorkspace workspace, ITestOutputHelper output, string? shadowRoot, string? tempDirectory, bool impactedOnly = true)
+    {
         var psi = new ProcessStartInfo("dotnet")
         {
             RedirectStandardInput = true,
@@ -138,9 +145,13 @@ public sealed class EngineSession : IDisposable
             }
         }
 
+        if (tempDirectory != null)
+        {
+            foreach (var key in new[] { "TMP", "TEMP", "TMPDIR" }) psi.Environment[key] = tempDirectory;
+        }
+
         var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the engine");
-        var shadowRoot = Path.Combine(Path.GetTempPath(), "greenline-e2e-shadow", Guid.NewGuid().ToString("N")[..12]);
-        var session = new EngineSession(process, shadowRoot, output);
+        var session = new EngineSession(process, shadowRoot ?? tempDirectory ?? throw new ArgumentNullException(nameof(tempDirectory)), output);
         session.StartReaders();
         session.Send(new
         {

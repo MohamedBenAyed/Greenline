@@ -1,4 +1,7 @@
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import type { GreenlineTestApi } from '../src/testApi';
 import { activateGreenline, engineLog, setSetting, waitUntil } from './helpers';
@@ -34,6 +37,7 @@ describe('Problem popups', () => {
   after(async () => {
     Object.assign(vscode.window, original);
     await setSetting('dotnetPath', undefined);
+    await setSetting('shadowRoot', undefined);
   });
 
   /** Restarts the engine (its popup may have been shown before this suite started) and waits for a popup. */
@@ -52,6 +56,21 @@ describe('Problem popups', () => {
     const popup = await popupAfterRestart(/No test project found/);
     assert.strictEqual(popup.kind, 'information');
     assert.deepStrictEqual(popup.actions, ['Open settings', 'Show output']);
+  });
+
+  it('refuses a chosen shadow copy folder with other files, without offering to delete it', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'greenline-not-ours-'));
+    try {
+      fs.writeFileSync(path.join(folder, 'important.txt'), 'keep me');
+      await setSetting('shadowRoot', folder);
+      const popup = await popupAfterRestart(/was not created by Greenline/);
+      assert.strictEqual(popup.kind, 'error');
+      assert.deepStrictEqual(popup.actions, ['Show output']);
+      assert.deepStrictEqual(fs.readdirSync(folder), ['important.txt']);
+    } finally {
+      await setSetting('shadowRoot', undefined);
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('says that the .NET SDK is missing', async () => {

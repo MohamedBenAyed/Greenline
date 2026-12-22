@@ -13,6 +13,7 @@ var protocol = new Protocol(Console.OpenStandardOutput());
 Log.Initialize(Console.OpenStandardError());
 
 GreenlineEngine? engine = null;
+EngineOptions? options = null; // kept when the engine can't start, so that "clean" can repair it
 Log.Write($"Greenline engine {typeof(GreenlineEngine).Assembly.GetName().Version} on .NET {Environment.Version}");
 
 while (true)
@@ -43,16 +44,18 @@ while (true)
             {
                 case "init":
                     engine?.Dispose();
-                    engine = new GreenlineEngine(EngineOptions.FromJson(root), protocol);
+                    engine = null;
+                    options = EngineOptions.FromJson(root);
+                    engine = new GreenlineEngine(options, protocol);
                     engine.Start();
                     break;
                 case "clean":
-                    if (engine != null)
+                    if (options != null)
                     {
-                        var options = engine.Options;
-                        engine.Dispose();
+                        var force = root.TryGetProperty("force", out var forced) && forced.ValueKind == JsonValueKind.True;
+                        engine?.Dispose();
                         engine = null;
-                        GreenlineEngine.CleanShadowCopy(options);
+                        GreenlineEngine.CleanShadowCopy(options, force);
                         protocol.Log("Shadow copy deleted, starting from scratch.");
                         engine = new GreenlineEngine(options, protocol);
                         engine.Start();
@@ -80,6 +83,11 @@ while (true)
                     Log.Write($"Unknown message type '{type}'");
                     break;
             }
+        }
+        catch (ShadowRootException ex)
+        {
+            Log.Write(ex.Message);
+            protocol.Status("error", ex.Message, ex.Code);
         }
         catch (Exception ex)
         {
