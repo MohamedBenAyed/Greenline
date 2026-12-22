@@ -49,6 +49,12 @@ Extension tests run the extension in a real VS Code (downloaded on first use), o
 cd extension && npm test          # after build.sh / build.ps1
 ```
 
+The large solution check generates a solution with many projects in a temporary folder, runs the engine on it and reports the durations. CI runs it on every pull request to `main`. To run it yourself, set the number of projects:
+
+```bash
+GREENLINE_LARGE_SOLUTION=60 dotnet test tests/Greenline.E2E --filter LargeSolutionTests --logger "console;verbosity=detailed"
+```
+
 ## Settings
 
 - `greenline.testExplorer`: `auto` (default) adds Greenline's tests to VS Code's Test Explorer, unless C# Dev Kit is installed: Dev Kit already lists the same tests, so they would appear twice. Results always show in the gutter, the hover and the status bar. **Greenline: Show failing tests** lists failures.

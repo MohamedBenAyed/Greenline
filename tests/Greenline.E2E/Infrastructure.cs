@@ -122,6 +122,16 @@ public sealed class EngineSession : IDisposable
 
     public string ShadowRoot { get; }
 
+    /// <summary>Highest memory use of the engine process so far (not the builds and tests it starts).</summary>
+    public long PeakMemoryMb
+    {
+        get
+        {
+            _process.Refresh();
+            return _process.PeakWorkingSet64 / (1024 * 1024);
+        }
+    }
+
     public static EngineSession Start(FixtureWorkspace workspace, ITestOutputHelper output, bool impactedOnly = true)
     {
         var root = Path.Combine(Path.GetTempPath(), "greenline-e2e-shadow", Guid.NewGuid().ToString("N")[..12]);
