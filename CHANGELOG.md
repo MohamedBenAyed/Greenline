@@ -5,6 +5,7 @@
 - Status bar verdict ([#16](https://github.com/MohamedBenAyed/Greenline/issues/16)): green when every test passes (colour `greenline.statusBarPassing`), red when a test fails, orange when the build fails or the tests can't run (orange wins over red). The verdict no longer resets during a new run, and red shows as soon as the first failing test project finishes.
 - [SUPPORT.md](https://github.com/MohamedBenAyed/Greenline/blob/main/SUPPORT.md): where to ask questions and how to report a bug ([#4](https://github.com/MohamedBenAyed/Greenline/issues/4)).
 - Fixed: Greenline could refuse its own shadow copy folder after a partial delete, and cleaning it did nothing ([#25](https://github.com/MohamedBenAyed/Greenline/issues/25)). Cleaning now also deletes read-only files, tells you when a file is still in use, and can repair the folder.
+- Fixed: in large test projects, a small edit reran all the tests ([#27](https://github.com/MohamedBenAyed/Greenline/issues/27)). The output now shows how many tests run out of the total.
 
 ## v0.1.0 — 2026-12-12
 

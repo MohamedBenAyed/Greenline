@@ -268,11 +268,11 @@ public sealed class GreenlineEngine : IDisposable
             .Where(p => p.TargetPath != null)
             .Select(p =>
             {
-                var projectTests = _store.TestsOfProject(p.Name).Select(t => t.Id).ToList();
-                var chosen = projectTests.Where(selected.Contains).ToList();
-                return (Project: p, Ids: chosen, Everything: chosen.Count == projectTests.Count);
+                var projectTests = _store.TestsOfProject(p.Name).ToList();
+                var chosen = projectTests.Where(t => selected.Contains(t.Id)).ToList();
+                return (Project: p, Tests: chosen, Total: projectTests.Count);
             })
-            .Where(w => w.Ids.Count > 0)
+            .Where(w => w.Tests.Count > 0)
             .ToList();
 
         var pointCount = _store.PointCount;
@@ -282,7 +282,7 @@ public sealed class GreenlineEngine : IDisposable
             await throttle.WaitAsync(ct);
             try
             {
-                var output = await _runner.RunAsync(w.Project, w.Everything ? null : w.Ids, pointCount, ct);
+                var output = await _runner.RunAsync(w.Project, w.Tests.Count == w.Total ? null : w.Tests, w.Total, pointCount, ct);
                 // Tell the extension right away, without waiting for the other projects.
                 var failed = output.Results.Where(r => r.Outcome == "failed").Select(r => r.FullName).ToList();
                 if (failed.Count > 0 || output.Error != null)

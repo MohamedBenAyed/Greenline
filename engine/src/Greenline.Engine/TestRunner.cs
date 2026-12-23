@@ -11,7 +11,46 @@ public sealed record RunOutput(
     IReadOnlyList<string>? RequestedIds,
     List<TestResult> Results,
     Dictionary<string, HashSet<int>> Hits,
-    string? Error);
+    string? Error,
+    bool IsComplete);
+
+/// <summary>Builds the VSTest filter that runs a selection of tests.</summary>
+public static class TestFilter
+{
+    /// <summary>Every test of the project is compared with every condition: beyond this, filtering costs more than it saves.</summary>
+    private const int MaxConditions = 1000;
+
+    /// <summary>
+    /// One condition per test, or per class when there are too many tests. Null: run the whole project.
+    /// A few more tests than requested can run, never fewer.
+    /// </summary>
+    public static string? Build(IReadOnlyCollection<TestInfo> tests, int maxLength = int.MaxValue)
+    {
+        // A test without result may run under another name, but always in its class.
+        return Join(tests.Select(t => t.NoResult ? t.ClassName : t.Id), maxLength)
+               ?? Join(tests.Select(t => t.ClassName), maxLength);
+    }
+
+    private static string? Join(IEnumerable<string> names, int maxLength)
+    {
+        var distinct = names.Distinct(StringComparer.Ordinal).ToList();
+        if (distinct.Count > MaxConditions || distinct.Any(string.IsNullOrEmpty)) return null;
+        // "~" (contains) also matches parameterized cases such as NUnit's Method(1,2).
+        var filter = string.Join("|", distinct.Select(name => "FullyQualifiedName~" + Escape(name)));
+        return filter.Length > maxLength ? null : filter;
+    }
+
+    private static string Escape(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            if (c is '\\' or '(' or ')' or '&' or '|' or '=' or '!' or '~') sb.Append('\\');
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+}
 
 /// <summary>How a test project's tests are run.</summary>
 public enum TestRunnerKind
@@ -32,6 +71,12 @@ public enum TestRunnerKind
 /// </summary>
 public sealed class TestRunner
 {
+    /// <summary>Windows accepts about 32,000 characters for a whole command line.</summary>
+    private const int MaxCommandLineFilter = 24_000;
+
+    /// <summary>Microsoft.Testing.Platform's exit code when no test matches the filter.</summary>
+    private const int ZeroTestsRan = 8;
+
     private readonly EngineOptions _options;
     private readonly string _runsDirectory;
     private readonly string _runtimePath;
@@ -64,7 +109,9 @@ public sealed class TestRunner
         project.TargetPath != null
         && File.Exists(Path.Combine(Path.GetDirectoryName(project.TargetPath)!, "Microsoft.Testing.Extensions.VSTestBridge.dll"));
 
-    public async Task<RunOutput> RunAsync(ProjectInfo project, IReadOnlyList<string>? testIds, int pointCount, CancellationToken ct)
+    /// <param name="selection">The tests to run, null for all of them.</param>
+    /// <param name="total">Number of tests in the project, for the output.</param>
+    public async Task<RunOutput> RunAsync(ProjectInfo project, IReadOnlyList<TestInfo>? selection, int total, int pointCount, CancellationToken ct)
     {
         var runDirectory = Path.Combine(_runsDirectory, $"{project.Name}-{Guid.NewGuid():N}"[..Math.Min(project.Name.Length + 9, 60)]);
         var hitsDirectory = Path.Combine(runDirectory, "hits");
@@ -83,7 +130,8 @@ public sealed class TestRunner
                 // `dotnet MyTests.dll`: the test app runs itself. VSTest-style --filter only works through the
                 // VSTest bridge (MSTest, NUnit); other frameworks run the whole project.
                 arguments = new List<string> { project.TargetPath!, "--results-directory", runDirectory, "--report-trx", "--report-trx-filename", "result.trx" };
-                if (testIds != null && HasVSTestBridge(project)) filter = BuildFilter(testIds);
+                if (selection != null && HasVSTestBridge(project)) filter = TestFilter.Build(selection, MaxCommandLineFilter);
+                if (filter != null) arguments.AddRange(new[] { "--filter", filter });
                 workingDirectory = outputDirectory;
             }
             else
@@ -95,16 +143,11 @@ public sealed class TestRunner
                     "--logger", "trx;LogFileName=result.trx",
                     "--results-directory", runDirectory,
                 };
-                if (testIds != null) filter = BuildFilter(testIds);
+                if (selection != null) filter = TestFilter.Build(selection);
+                if (filter != null) arguments.AddRange(new[] { "--settings", WriteFilterSettings(runDirectory, filter) });
                 // Run from a folder without global.json: a .NET 10 global.json can switch `dotnet test` to
                 // Microsoft.Testing.Platform mode, where `dotnet test X.dll` is not accepted.
                 workingDirectory = runDirectory;
-            }
-
-            if (filter != null)
-            {
-                arguments.Add("--filter");
-                arguments.Add(filter);
             }
 
             var existingHooks = Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS");
@@ -115,7 +158,10 @@ public sealed class TestRunner
                 ["GREENLINE_POINT_COUNT"] = Math.Max(pointCount, 1).ToString(CultureInfo.InvariantCulture),
             };
 
-            Log.Write($"Running {(testIds == null || (kind == TestRunnerKind.TestingPlatform && filter == null) ? "all" : testIds.Count.ToString(CultureInfo.InvariantCulture))} test(s) of {project.Name} ({kind})");
+            var scope = selection == null ? $"all {total}"
+                : filter != null ? $"{selection.Count} of {total}"
+                : $"all {total} ({selection.Count} needed, but they can't be selected)";
+            Log.Write($"Running {scope} test(s) of {project.Name} ({kind})");
             var process = await ProcessRunner.RunAsync(_options.DotnetPath, arguments, workingDirectory, environment, ct);
 
             var trx = Path.Combine(runDirectory, "result.trx");
@@ -124,13 +170,17 @@ public sealed class TestRunner
                 trx = Directory.EnumerateFiles(runDirectory, "*.trx", SearchOption.AllDirectories).FirstOrDefault() ?? trx;
             }
 
-            var results = File.Exists(trx) ? TrxParser.Parse(trx) : new List<TestResult>();
+            var hasTrx = File.Exists(trx);
+            var results = hasTrx ? TrxParser.Parse(trx) : new List<TestResult>();
             var hits = ReadHits(hitsDirectory);
             var trackerLoaded = Directory.EnumerateFiles(hitsDirectory, "loaded-*.txt").Any();
             Log.Write($"{project.Name}: {results.Count} result(s), coverage for {hits.Count} test(s)"
                       + (trackerLoaded ? string.Empty : " — WARNING: tracker was not loaded in the test host (startup hook / instrumentation)"));
             string? error = null;
-            if (results.Count == 0)
+            // Not an error for tests that never gave a result: the framework leaves them out, such as NUnit's [Explicit].
+            var nothingMatched = process.ExitCode is (0 or ZeroTestsRan)
+                                 && selection != null && selection.All(t => t.Outcome is null or "skipped");
+            if (results.Count == 0 && !nothingMatched)
             {
                 error = process.ExitCode == 0
                     ? "No test result produced."
@@ -138,7 +188,8 @@ public sealed class TestRunner
                 Log.Write($"{project.Name}: {error}");
             }
 
-            return new RunOutput(project.Name, testIds, results, hits, error);
+            return new RunOutput(project.Name, selection?.Select(t => t.Id).ToList(), results, hits, error,
+                IsComplete: error == null && (!hasTrx || !TrxParser.HasRunError(trx)));
         }
         finally
         {
@@ -147,22 +198,12 @@ public sealed class TestRunner
         }
     }
 
-    private static string? BuildFilter(IReadOnlyList<string> ids)
+    /// <summary>In a file rather than on the command line, whose length is limited: large projects have thousands of tests.</summary>
+    private static string WriteFilterSettings(string directory, string filter)
     {
-        // "~" (contains) also matches parameterized cases such as NUnit's Method(1,2).
-        var filter = string.Join("|", ids.Select(id => "FullyQualifiedName~" + Escape(id)));
-        return filter.Length > 6000 ? null : filter; // too long for a command line → run the whole project
-    }
-
-    private static string Escape(string value)
-    {
-        var sb = new StringBuilder(value.Length);
-        foreach (var c in value)
-        {
-            if (c is '\\' or '(' or ')' or '&' or '|' or '=' or '!' or '~') sb.Append('\\');
-            sb.Append(c);
-        }
-        return sb.ToString();
+        var path = Path.Combine(directory, "greenline.runsettings");
+        new XDocument(new XElement("RunSettings", new XElement("RunConfiguration", new XElement("TestCaseFilter", filter)))).Save(path);
+        return path;
     }
 
     private static Dictionary<string, HashSet<int>> ReadHits(string directory)
@@ -189,6 +230,14 @@ public sealed class TestRunner
 public static class TrxParser
 {
     private static readonly XNamespace Ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+
+    /// <summary>The run itself had an error, such as a crash of the test host: some tests may be missing from the results.</summary>
+    public static bool HasRunError(string path)
+    {
+        var document = XDocument.Load(path);
+        return document.Descendants(Ns + "ResultSummary").Any(s => (string?)s.Attribute("outcome") is "Aborted" or "Error")
+               || document.Descendants(Ns + "RunInfo").Any(i => (string?)i.Attribute("outcome") == "Error");
+    }
 
     public static List<TestResult> Parse(string path)
     {
