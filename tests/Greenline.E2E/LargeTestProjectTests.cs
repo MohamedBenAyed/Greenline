@@ -46,46 +46,81 @@ public class LargeTestProjectTests(ITestOutputHelper output)
         Assert.Contains($"Running {impacted} of {impacted + 400} test(s)", engine.Log);
     }
 
+    /// <summary>Cases named with TestName or SetName are reported by NUnit under that name only (#29).</summary>
     [Fact]
-    public async Task Tests_without_a_result_under_their_name_run_only_when_their_code_changes()
+    public async Task Renamed_NUnit_cases_are_results_of_their_method()
     {
         using var workspace = FixtureWorkspace.CreateEmpty("Named");
         WriteProjects(workspace, "nunit");
         Write(workspace, "src/App/Edited.cs", Source("Edited"));
         Write(workspace, "src/App/Other.cs", Source("Other"));
-        var ordinary = WriteTests(workspace, "nunit", "Edited", 1);
-        Write(workspace, "tests/App.Tests/RenamedTests.cs", $$"""
+        var ordinary = WriteTests(workspace, "nunit", "Edited", 1).Single();
+        const string renamedFile = "tests/App.Tests/RenamedTests.cs";
+        Write(workspace, renamedFile, $$"""
+            using System.Collections.Generic;
             using NUnit.Framework;
 
             namespace {{Namespace}};
 
             public class RenamedTests
             {
-                [TestCase(1, TestName = "Custom_name")]
-                public void Original_name(int value) => Assert.That(App.Other.Next(value), Is.EqualTo(2));
+                [TestCase(1, TestName = "First case")]
+                [TestCase(2, TestName = "Price v1.2 (with discount)")]
+                [TestCase(3)]
+                public void Named_in_attribute(int value) => Assert.That(App.Other.Next(value), Is.EqualTo(value + 1));
+
+                private static IEnumerable<TestCaseData> Cases()
+                {
+                    yield return new TestCaseData(4).SetName("Same name");
+                    yield return new TestCaseData(5).SetName("Same name");
+                }
+
+                [TestCaseSource(nameof(Cases))]
+                public void Named_in_source(int value) => Assert.That(App.Other.Next(value), Is.EqualTo(value + 1));
             }
             """);
+        var inAttribute = $"{Namespace}.RenamedTests.Named_in_attribute";
+        var inSource = $"{Namespace}.RenamedTests.Named_in_source";
 
         using var engine = EngineSession.Start(workspace, output);
         var first = await engine.WaitForRunAsync(EngineSession.FirstRunTimeout);
-        Assert.Contains(first.RanIds, id => id.EndsWith("Custom_name", StringComparison.Ordinal));
-        Assert.Null(first.OutcomeOf($"{Namespace}.RenamedTests.Original_name"));
+        AssertCases(first, (ordinary, 1, 0), (inAttribute, 3, 0), (inSource, 2, 0));
+        Expect.Exactly(first.TestsCovering("src/App/Other.cs", workspace.LineOf("src/App/Other.cs", "next")), inAttribute, inSource);
 
-        // Unrelated edit: before the fix, Original_name was selected on every save.
+        // Unrelated edit: not selected.
         workspace.Edit("src/App/Edited.cs", code => code.Replace("value + 1", "1 + value"));
         engine.Send(new { type = "changed" });
-        var second = await engine.WaitForRunAsync(EngineSession.RunTimeout);
-        Expect.Exactly(second.RanIds, ordinary.ToArray());
+        var unrelated = await engine.WaitForRunAsync(EngineSession.RunTimeout);
+        Expect.Exactly(unrelated.RanIds, ordinary);
         Assert.Contains("Running 1 of 3 test(s)", engine.Log);
 
-        // Edit of the code it executes: it must run, although its result has another name.
+        // Edit of the code they execute: all their cases run, and the message says which one failed.
         workspace.Edit("src/App/Other.cs", code => code.Replace("value + 1", "value + 2"));
         engine.Send(new { type = "changed" });
-        var third = await engine.WaitForRunAsync(EngineSession.RunTimeout);
-        var renamed = Assert.Single(third.RanIds);
-        Assert.EndsWith("Custom_name", renamed);
-        Assert.Equal("failed", third.OutcomeOf(renamed));
+        var broken = await engine.WaitForRunAsync(EngineSession.RunTimeout);
+        Expect.Exactly(broken.RanIds, inAttribute, inSource);
+        AssertCases(broken, (ordinary, 1, 0), (inAttribute, 0, 3), (inSource, 0, 2));
+        Assert.Contains("[Price v1.2 (with discount)]", MessageOf(broken, inAttribute));
+
+        // Another name: the old one leaves nothing behind.
+        workspace.Edit("src/App/Other.cs", code => code.Replace("value + 2", "value + 1"));
+        workspace.Edit(renamedFile, code => code.Replace("First case", "New name"));
+        engine.Send(new { type = "changed" });
+        var renamed = await engine.WaitForRunAsync(EngineSession.RunTimeout);
+        AssertCases(renamed, (ordinary, 1, 0), (inAttribute, 3, 0), (inSource, 2, 0));
     }
+
+    /// <summary>These tests are known, no others, with these numbers of passed and failed cases.</summary>
+    private static void AssertCases(EngineState state, params (string Id, int Passed, int Failed)[] expected)
+    {
+        var actual = state.Message.GetProperty("tests").EnumerateArray()
+            .Select(t => (t.GetProperty("id").GetString()!, t.GetProperty("cases").GetProperty("passed").GetInt32(), t.GetProperty("cases").GetProperty("failed").GetInt32()))
+            .OrderBy(t => t.Item1, StringComparer.Ordinal);
+        Assert.Equal(expected.OrderBy(t => t.Id, StringComparer.Ordinal), actual);
+    }
+
+    private static string MessageOf(EngineState state, string id) =>
+        state.Message.GetProperty("tests").EnumerateArray().Single(t => t.GetProperty("id").GetString() == id).GetProperty("message").GetString()!;
 
     private static void Write(FixtureWorkspace workspace, string relativePath, string content)
     {
@@ -99,7 +134,7 @@ public class LargeTestProjectTests(ITestOutputHelper output)
 
         public static class {{name}}
         {
-            public static int Next(int value) => value + 1;
+            public static int Next(int value) => value + 1; // @next
         }
         """;
 

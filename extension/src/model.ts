@@ -91,14 +91,15 @@ export class Model {
     return failed ? 'failing' : passed ? 'passing' : 'none';
   }
 
+  /** Passed and failed count test cases, like `dotnet test`. */
   counts(): { passed: number; failed: number; notRun: number; total: number } {
     let passed = 0;
     let failed = 0;
     let notRun = 0;
     for (const t of this.tests.values()) {
-      if (t.outcome === 'passed') passed++;
-      else if (t.outcome === 'failed' || t.outcome === 'error') failed++;
-      else if (!t.outcome) notRun++;
+      passed += t.cases.passed;
+      failed += t.cases.failed;
+      if (!t.outcome) notRun++;
     }
     return { passed, failed, notRun, total: this.tests.size };
   }

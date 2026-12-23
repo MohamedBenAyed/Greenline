@@ -6,6 +6,7 @@
 - [SUPPORT.md](https://github.com/MohamedBenAyed/Greenline/blob/main/SUPPORT.md): where to ask questions and how to report a bug ([#4](https://github.com/MohamedBenAyed/Greenline/issues/4)).
 - Fixed: Greenline could refuse its own shadow copy folder after a partial delete, and cleaning it did nothing ([#25](https://github.com/MohamedBenAyed/Greenline/issues/25)). Cleaning now also deletes read-only files, tells you when a file is still in use, and can repair the folder.
 - Fixed: in large test projects, a small edit reran all the tests ([#27](https://github.com/MohamedBenAyed/Greenline/issues/27)). The output now shows how many tests run out of the total.
+- Fixed: NUnit cases named with `TestName` or `SetName` are linked to their method, so markers and hovers are right, and the status bar counts test cases like `dotnet test` ([#29](https://github.com/MohamedBenAyed/Greenline/issues/29)).
 
 ## v0.1.0 — 2026-12-12
 
