@@ -1,0 +1,10 @@
+{
+  "name": "csdevkit",
+  "displayName": "Fake C# Dev Kit (Greenline tests)",
+  "publisher": "ms-dotnettools",
+  "version": "0.0.1",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  }
+}

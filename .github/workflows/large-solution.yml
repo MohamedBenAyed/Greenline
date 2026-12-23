@@ -1,0 +1,64 @@
+name: Large solution
+
+# Checks Greenline on a generated solution with many projects and records the durations.
+# Runs before anything is merged into main, by hand, and when the check itself changes.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main]
+    paths:
+      - tests/Greenline.E2E/LargeSolution*.cs
+      - .github/workflows/large-solution.yml
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: Number of projects
+        default: '60'
+
+permissions:
+  contents: read
+
+jobs:
+  large-solution:
+    name: Large solution (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build engine + extension
+        run: ./build.sh
+
+      - name: Run Greenline on the generated solution
+        env:
+          GREENLINE_ENGINE: ${{ github.workspace }}/extension/engine/Greenline.Engine.dll
+          GREENLINE_LARGE_SOLUTION: ${{ inputs.projects || '60' }}
+          GREENLINE_PERF_REPORT: ${{ github.workspace }}/large-solution.md
+        run: dotnet test tests/Greenline.E2E --nologo --filter "FullyQualifiedName~LargeSolutionTests" --logger "console;verbosity=detailed"
+
+      - name: Show the durations in the run summary
+        run: cat large-solution.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the durations
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-solution-${{ matrix.os }}
+          path: large-solution.md

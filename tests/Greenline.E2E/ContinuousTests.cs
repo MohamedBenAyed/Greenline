@@ -32,6 +32,22 @@ public class ContinuousTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Failing_tests_are_reported_before_the_run_ends()
+    {
+        using var workspace = FixtureWorkspace.Create("XunitSample");
+        using var engine = EngineSession.Start(workspace, output);
+
+        // Messages are read in order: testsFailed must come before the "state" that ends the run.
+        var failed = await engine.WaitForAsync("testsFailed", m => EngineSession.Type(m) == "testsFailed", EngineSession.FirstRunTimeout);
+        Assert.Equal("Shop.Tests", failed.GetProperty("project").GetString());
+        Assert.Contains(SquareFails, failed.GetProperty("ids").EnumerateArray().Select(e => e.GetString()));
+        Assert.False(failed.TryGetProperty("error", out _));
+
+        var state = await engine.WaitForRunAsync(EngineSession.RunTimeout);
+        Assert.Equal("failed", state.OutcomeOf(SquareFails));
+    }
+
+    [Fact]
     public async Task Build_errors_point_to_the_workspace_file_and_recover_after_a_fix()
     {
         using var workspace = FixtureWorkspace.Create("XunitSample");

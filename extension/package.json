@@ -2,7 +2,7 @@
   "name": "greenline",
   "displayName": "Greenline – Continuous Testing for .NET",
   "description": "Continuous unit testing for .NET in VS Code.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "mohamedbenayed",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -242,6 +242,15 @@
         }
       },
       {
+        "id": "greenline.statusBarPassing",
+        "description": "Text and icon of the Greenline status bar entry when every test passes",
+        "defaults": {
+          "dark": "#3fb950",
+          "light": "#1a7f37",
+          "highContrast": "#3fb950"
+        }
+      },
+      {
         "id": "greenline.uncovered",
         "description": "Line not covered by any test",
         "defaults": {
@@ -256,11 +265,16 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
+    "compile-tests": "tsc -p test",
+    "test": "npm run compile && npm run compile-tests && vscode-test",
     "package": "vsce package"
   },
   "devDependencies": {
+    "@types/mocha": "^10.0.10",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^5.6.0"
   }

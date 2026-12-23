@@ -22,6 +22,7 @@ public sealed class GreenlineEngine : IDisposable
     private readonly TestRunner _runner;
     private readonly PathMapper _mapper;
     private readonly SemaphoreSlim _signal = new(0);
+    private readonly string _shadowRoot;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _pendingChanges = new(Paths.Comparer);
@@ -42,9 +43,10 @@ public sealed class GreenlineEngine : IDisposable
         _autoRun = options.AutoRun;
 
         var shadowRoot = options.ResolveShadowRoot();
-        ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot);
+        ShadowRootGuard.Prepare(shadowRoot, options.WorkspaceRoot, options.UsesDefaultShadowRoot);
         // Resolve symlinks (macOS /var → /private/var) so paths match what the compiler writes in PDBs.
         shadowRoot = Paths.RealPath(shadowRoot);
+        _shadowRoot = shadowRoot;
         var stateDirectory = Path.Combine(shadowRoot, "state");
         _shadow = new ShadowWorkspace(options.WorkspaceRoot, Path.Combine(shadowRoot, "src"));
         _store = new CoverageStore(Path.Combine(stateDirectory, "points.json"));
@@ -61,10 +63,10 @@ public sealed class GreenlineEngine : IDisposable
         Log.Write($"Shadow copy: {_shadow.Root}");
     }
 
-    public EngineOptions Options => _options;
-
     /// <summary>Deletes the shadow copy (build outputs, instrumented binaries, coverage map).</summary>
-    public static void CleanShadowCopy(EngineOptions options) => ShadowRootGuard.Delete(options.ResolveShadowRoot());
+    /// <param name="force">The user agreed to delete a folder without marker. Ignored for a folder set with greenline.shadowRoot.</param>
+    public static void CleanShadowCopy(EngineOptions options, bool force) =>
+        ShadowRootGuard.Delete(options.ResolveShadowRoot(), adoptUnmarked: force && options.UsesDefaultShadowRoot);
 
     public void Start()
     {
@@ -154,6 +156,7 @@ public sealed class GreenlineEngine : IDisposable
         var automatic = (request.Changed || request.Initial) && autoRun;
 
         _protocol.Status("syncing", request.Initial ? "Copying workspace…" : "Syncing changes…");
+        ShadowRootGuard.EnsureMarked(_shadowRoot);
         var changed = await Task.Run(() => _shadow.Sync(), ct);
         _pendingChanges.UnionWith(changed);
         if (changed.Any(Paths.IsProjectFile)) _structureDirty = true;
@@ -265,11 +268,11 @@ public sealed class GreenlineEngine : IDisposable
             .Where(p => p.TargetPath != null)
             .Select(p =>
             {
-                var projectTests = _store.TestsOfProject(p.Name).Select(t => t.Id).ToList();
-                var chosen = projectTests.Where(selected.Contains).ToList();
-                return (Project: p, Ids: chosen, Everything: chosen.Count == projectTests.Count);
+                var projectTests = _store.TestsOfProject(p.Name).ToList();
+                var chosen = projectTests.Where(t => selected.Contains(t.Id)).ToList();
+                return (Project: p, Tests: chosen, Total: projectTests.Count);
             })
-            .Where(w => w.Ids.Count > 0)
+            .Where(w => w.Tests.Count > 0)
             .ToList();
 
         var pointCount = _store.PointCount;
@@ -279,7 +282,14 @@ public sealed class GreenlineEngine : IDisposable
             await throttle.WaitAsync(ct);
             try
             {
-                return await _runner.RunAsync(w.Project, w.Everything ? null : w.Ids, pointCount, ct);
+                var output = await _runner.RunAsync(w.Project, w.Tests.Count == w.Total ? null : w.Tests, w.Total, pointCount, ct);
+                // Tell the extension right away, without waiting for the other projects.
+                var failed = output.Results.Where(r => r.Outcome == "failed").Select(r => r.FullName).ToList();
+                if (failed.Count > 0 || output.Error != null)
+                {
+                    _protocol.Send(new { type = "testsFailed", project = w.Project.Name, ids = failed, error = output.Error });
+                }
+                return output;
             }
             finally
             {
@@ -350,8 +360,8 @@ public sealed class GreenlineEngine : IDisposable
     private string Summary()
     {
         var tests = _store.Tests.Values;
-        var passed = tests.Count(t => t.Outcome == "passed");
-        var failed = tests.Count(t => t.Outcome is "failed" or "error");
+        var passed = tests.Sum(t => t.Cases.Passed);
+        var failed = tests.Sum(t => t.Cases.Failed);
         var notRun = tests.Count(t => t.Outcome == null);
         return $"{passed} passed, {failed} failed" + (notRun > 0 ? $", {notRun} not run" : string.Empty);
     }
@@ -370,6 +380,7 @@ public sealed class GreenlineEngine : IDisposable
                 file = t.File == null ? null : _mapper.ToWorkspace(t.File),
                 line = t.Line,
                 outcome = t.Outcome,
+                cases = new { passed = t.Cases.Passed, failed = t.Cases.Failed, skipped = t.Cases.Skipped },
                 durationMs = t.DurationMs,
                 message = t.Message == null ? null : _mapper.MapText(t.Message),
                 stack = t.Stack == null ? null : _mapper.MapText(t.Stack),

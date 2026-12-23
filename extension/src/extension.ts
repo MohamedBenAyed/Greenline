@@ -4,8 +4,9 @@ import { CoverageDecorations } from './coverageDecorations';
 import { EngineClient } from './engineClient';
 import { Model } from './model';
 import { checkDotnetSdk, DOTNET_DOWNLOAD_URL, showSdkProblem } from './prerequisites';
-import { EngineMessage, TestDto } from './protocol';
+import { EngineMessage, StatusMessage, TestDto } from './protocol';
 import { StatusBar } from './statusBar';
+import { GreenlineTestApi, Marker } from './testApi';
 import { isTestExplorerWanted, TestExplorer, TestExplorerMode } from './testExplorer';
 
 const WATCH_GLOB = '**/*.{cs,fs,vb,csproj,fsproj,vbproj,props,targets,sln,slnx,json,config,resx,razor,cshtml,xaml,editorconfig}';
@@ -13,13 +14,21 @@ const IGNORED = /[\\/](bin|obj|\.git|\.vs|node_modules|TestResults)[\\/]/i;
 
 let client: EngineClient | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): GreenlineTestApi | undefined {
   const output = vscode.window.createOutputChannel('Greenline');
   const model = new Model();
   const decorations = new CoverageDecorations(context, model);
   const status = new StatusBar(model);
   const diagnostics = vscode.languages.createDiagnosticCollection('greenline');
   let autoRun = config().get<boolean>('autoRun', true);
+
+  // ---- automated tests only ---------------------------------------------------------------
+  const testing = context.extensionMode === vscode.ExtensionMode.Test;
+  const appliedMarkers = new Map<string, Marker[]>();
+  const engineLog: string[] = [];
+  if (testing) {
+    decorations.onApplied = (uri, markers) => appliedMarkers.set(uri.toString(), markers.sort((a, b) => a.line - b.line));
+  }
 
   const tree = new TestExplorer(
     model,
@@ -107,6 +116,10 @@ export function activate(context: vscode.ExtensionContext): void {
     client = engine;
 
     engine.onMessage((message) => handle(message));
+    if (testing) {
+      engine.onMessage((message) => engineLog.push(describe(message)));
+      engine.onExit((code) => engineLog.push(`[exit] ${code}`));
+    }
     engine.onExit((code) => {
       if (client === engine) {
         // Not stopped by us: tell the user instead of failing silently.
@@ -147,17 +160,39 @@ export function activate(context: vscode.ExtensionContext): void {
     status.setStopped();
   };
 
+  const cleanShadowCopy = (force = false) => {
+    model.clear();
+    status.resetVerdict();
+    client?.send({ type: 'clean', force });
+  };
+
+  const showError = async (message: StatusMessage) => {
+    const repair = message.code === 'shadowUnmarked' ? 'Delete folder and restart' : message.code === 'shadowInUse' ? 'Clean again' : undefined;
+    const actions = repair ? [repair, 'Show output'] : ['Show output'];
+    const choice = await vscode.window.showErrorMessage(`Greenline: ${message.message ?? 'unexpected error'}`, ...actions);
+    if (choice === 'Show output') {
+      output.show(true);
+    } else if (choice === 'Clean again') {
+      cleanShadowCopy();
+    } else if (choice === 'Delete folder and restart') {
+      const confirmed = await vscode.window.showWarningMessage(
+        "Delete Greenline's shadow copy folder?",
+        { modal: true, detail: message.message },
+        'Delete',
+      );
+      if (confirmed === 'Delete') {
+        cleanShadowCopy(true);
+      }
+    }
+  };
+
   const handle = (message: EngineMessage) => {
     switch (message.type) {
       case 'status':
         status.setStatus(message);
         if (message.state === 'error') {
           tree.endRun(message.message);
-          vscode.window.showErrorMessage(`Greenline: ${message.message ?? 'unexpected error'}`, 'Show output').then((choice) => {
-            if (choice) {
-              output.show(true);
-            }
-          });
+          void showError(message);
         }
         if (message.state === 'instrumenting') {
           diagnostics.clear();
@@ -214,9 +249,20 @@ export function activate(context: vscode.ExtensionContext): void {
       case 'runStarted':
         tree.markRunning(message.ids);
         break;
+      case 'testsFailed':
+        status.testsFailed(message);
+        output.appendLine(
+          message.error
+            ? `[Greenline] ${message.project}: tests could not run: ${message.error.split(/\r?\n/)[0]}`
+            : `[Greenline] ${message.project}: ${message.ids.length} failing test(s)`,
+        );
+        break;
       case 'state': {
         model.update(message);
         tree.update(message);
+        if (message.ranIds.length > 0) {
+          status.runFinished();
+        }
         const failed = message.ranIds
           .map((id) => model.tests.get(id))
           .filter((t): t is TestDto => !!t && (t.outcome === 'failed' || t.outcome === 'error'));
@@ -275,8 +321,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showInformationMessage('Greenline: start the engine first.');
         return;
       }
-      model.clear();
-      client.send({ type: 'clean' });
+      cleanShadowCopy();
     }),
     vscode.commands.registerCommand('greenline.runAll', () => {
       if (!client) {
@@ -384,6 +429,14 @@ export function activate(context: vscode.ExtensionContext): void {
   } else {
     status.setStopped('Not started (greenline.autoStart is off)');
   }
+
+  return testing
+    ? {
+        markers: (uri) => appliedMarkers.get(uri.toString()) ?? [],
+        testExplorerTests: () => tree.listedTests(),
+        engineLog: () => engineLog.join('\n'),
+      }
+    : undefined;
 }
 
 export function deactivate(): void {
@@ -393,6 +446,24 @@ export function deactivate(): void {
 
 function config(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration('greenline');
+}
+
+/** One log line per engine message, for the automated tests. */
+function describe(message: EngineMessage): string {
+  switch (message.type) {
+    case 'status':
+      return `[status] ${message.state} ${message.message ?? ''}`;
+    case 'log':
+      return message.message;
+    case 'problem':
+      return `[problem] ${message.code}: ${message.message}`;
+    case 'buildFailed':
+      return `[buildFailed] ${message.output}`;
+    case 'state':
+      return `[state] ${message.tests.length} tests, ${message.ranIds.length} ran, ${message.coverage.files.length} files covered`;
+    default:
+      return `[${message.type}] ${message.ids.length} tests`;
+  }
 }
 
 function icon(t: TestDto): string {

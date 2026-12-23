@@ -6,6 +6,7 @@ Greenline runs your .NET tests continuously in VS Code: on every save it builds,
 
 - **Gutter markers**: green (covered, passing), red (covered by a failing test), grey (not covered).
 - **Per-test coverage**: hover a line to see which tests run it, then open or run them (`Ctrl+Alt+T`).
+- **Status bar verdict**: green when every test passes, red as soon as one test fails, orange when the build fails or the tests can't run. The last verdict stays visible while the next run is in progress. To change the green, set `greenline.statusBarPassing` in `workbench.colorCustomizations`.
 - **Impacted tests only**: after the first full run, only the tests affected by your change run.
 - **Non-intrusive**: everything happens in a shadow copy, so your `bin/obj` folders are never touched.
 
@@ -13,11 +14,19 @@ Supports xUnit (v2 and v3), NUnit and MSTest, on VSTest or Microsoft.Testing.Pla
 
 ## Install
 
-1. Download `greenline-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Greenline/releases).
-2. Run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
-3. Open a .NET folder and trust it (Workspace Trust).
+1. In VS Code, open the Extensions view, search for **Greenline** (publisher `mohamedbenayed`) and install it. Or run:
+
+   ```bash
+   code --install-extension mohamedbenayed.greenline --pre-release
+   ```
+
+2. Open a .NET folder and trust it (Workspace Trust).
+
+Greenline is on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mohamedbenayed.greenline). Versions before 1.0.0 are published as pre-releases.
 
 Requires the .NET 8+ SDK. Greenline checks for it at startup and tells you what to install if it's missing.
+
+To install without the Marketplace, download `greenline-<version>.vsix` from the [releases](https://github.com/MohamedBenAyed/Greenline/releases) and run `code --install-extension greenline-<version>.vsix` (or Extensions view → `…` → **Install from VSIX…**).
 
 ## Build from source
 
@@ -32,6 +41,18 @@ End-to-end tests run the engine on the xUnit, NUnit and MSTest solutions in `tes
 
 ```bash
 dotnet test tests/Greenline.E2E   # after build.sh / build.ps1
+```
+
+Extension tests run the extension in a real VS Code (downloaded on first use), on the same fixtures:
+
+```bash
+cd extension && npm test          # after build.sh / build.ps1
+```
+
+The large solution check generates a solution with many projects in a temporary folder, runs the engine on it and reports the durations. CI runs it on every pull request to `main`. To run it yourself, set the number of projects:
+
+```bash
+GREENLINE_LARGE_SOLUTION=60 dotnet test tests/Greenline.E2E --filter LargeSolutionTests --logger "console;verbosity=detailed"
 ```
 
 ## Settings
@@ -53,6 +74,10 @@ Greenline builds and runs the code of the opened folder, so only use it on code 
 - No .NET Framework test projects (Greenline says so when it finds one).
 - Microsoft.Testing.Platform projects need the `Microsoft.Testing.Extensions.TrxReport` package (included by MSTest.Sdk). Without the VSTest bridge (MSTest, NUnit), Greenline reruns the whole project instead of only the impacted tests. TUnit is not tested yet.
 - No debugging: use C# Dev Kit for that.
+
+## Support
+
+Questions, bug reports, and how to copy the Greenline output or clean the shadow copy: see [SUPPORT.md](SUPPORT.md).
 
 ## License
 

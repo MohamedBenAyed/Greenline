@@ -5,3 +5,7 @@ tsconfig.json
 **/*.ts
 !out/**/*.js
 .vscode/**
+.vscode-test/**
+.vscode-test.mjs
+test/**
+out-test/**

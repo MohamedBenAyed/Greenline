@@ -10,6 +10,8 @@ export interface TestDto {
   file?: string;
   line?: number; // 1-based
   outcome?: Outcome;
+  /** Results of its cases (parameters) in the last run, counted like `dotnet test`. */
+  cases: { passed: number; failed: number; skipped: number };
   durationMs?: number;
   message?: string;
   stack?: string;
@@ -34,6 +36,8 @@ export interface StatusMessage {
   type: 'status';
   state: 'starting' | 'syncing' | 'building' | 'buildFailed' | 'instrumenting' | 'running' | 'idle' | 'paused' | 'error';
   message?: string;
+  /** Errors about the shadow copy folder: decides which action the popup offers. */
+  code?: 'shadowNotOwned' | 'shadowUnmarked' | 'shadowInUse';
 }
 
 export interface BuildFailedMessage {
@@ -45,6 +49,15 @@ export interface BuildFailedMessage {
 export interface RunStartedMessage {
   type: 'runStarted';
   ids: string[];
+}
+
+/** Sent as soon as one test project finishes with failures, before the other projects are done. */
+export interface TestsFailedMessage {
+  type: 'testsFailed';
+  project: string;
+  ids: string[];
+  /** Set when the project's tests could not run at all (no result produced). */
+  error?: string;
 }
 
 export interface ProblemMessage {
@@ -59,7 +72,7 @@ export interface LogMessage {
   message: string;
 }
 
-export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | LogMessage | ProblemMessage;
+export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | TestsFailedMessage | LogMessage | ProblemMessage;
 
 export type ClientMessage =
   | {
@@ -77,5 +90,6 @@ export type ClientMessage =
   | { type: 'runAll' }
   | { type: 'runTests'; ids: string[] }
   | { type: 'setAutoRun'; value: boolean }
-  | { type: 'clean' }
+  /** force: also delete a folder whose marker is gone (the user agreed). Ignored for a custom greenline.shadowRoot. */
+  | { type: 'clean'; force?: boolean }
   | { type: 'shutdown' };

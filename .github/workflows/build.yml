@@ -41,6 +41,17 @@ jobs:
       - name: Build engine + extension (VSIX)
         run: ./build.sh
 
+      # Not on macOS: the acceptance criteria of #1 are Windows and Linux.
+      - name: Extension tests (in a real VS Code)
+        if: runner.os != 'macOS'
+        working-directory: extension
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a npm test
+          else
+            npm test
+          fi
+
       - name: End-to-end tests (engine on xUnit, NUnit and MSTest solutions)
         env:
           GREENLINE_ENGINE: ${{ github.workspace }}/extension/engine/Greenline.Engine.dll
