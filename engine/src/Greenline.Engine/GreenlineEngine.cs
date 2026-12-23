@@ -360,8 +360,8 @@ public sealed class GreenlineEngine : IDisposable
     private string Summary()
     {
         var tests = _store.Tests.Values;
-        var passed = tests.Count(t => t.Outcome == "passed");
-        var failed = tests.Count(t => t.Outcome is "failed" or "error");
+        var passed = tests.Sum(t => t.Cases.Passed);
+        var failed = tests.Sum(t => t.Cases.Failed);
         var notRun = tests.Count(t => t.Outcome == null);
         return $"{passed} passed, {failed} failed" + (notRun > 0 ? $", {notRun} not run" : string.Empty);
     }
@@ -380,6 +380,7 @@ public sealed class GreenlineEngine : IDisposable
                 file = t.File == null ? null : _mapper.ToWorkspace(t.File),
                 line = t.Line,
                 outcome = t.Outcome,
+                cases = new { passed = t.Cases.Passed, failed = t.Cases.Failed, skipped = t.Cases.Skipped },
                 durationMs = t.DurationMs,
                 message = t.Message == null ? null : _mapper.MapText(t.Message),
                 stack = t.Stack == null ? null : _mapper.MapText(t.Stack),

@@ -1,10 +1,13 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 
 namespace Greenline.Engine;
 
-public sealed record TestResult(string FullName, string Outcome, double DurationMs, string? Message, string? Stack, string? Output);
+/// <param name="Cases">How many cases (parameters) of the test passed, failed or were skipped.</param>
+/// <param name="Renamed">At least one case was reported under its own name.</param>
+public sealed record TestResult(string FullName, string Outcome, double DurationMs, string? Message, string? Stack, string? Output, CaseCounts Cases, bool Renamed);
 
 public sealed record RunOutput(
     string Project,
@@ -26,8 +29,8 @@ public static class TestFilter
     /// </summary>
     public static string? Build(IReadOnlyCollection<TestInfo> tests, int maxLength = int.MaxValue)
     {
-        // A test without result may run under another name, but always in its class.
-        return Join(tests.Select(t => t.NoResult ? t.ClassName : t.Id), maxLength)
+        // Renamed cases don't contain the method name, but always their class.
+        return Join(tests.Select(t => t.NoResult || t.HasRenamedCases ? t.ClassName : t.Id), maxLength)
                ?? Join(tests.Select(t => t.ClassName), maxLength);
     }
 
@@ -80,6 +83,9 @@ public sealed class TestRunner
     private readonly EngineOptions _options;
     private readonly string _runsDirectory;
     private readonly string _runtimePath;
+
+    /// <summary>Project → name of a renamed case → its method. Kept between runs: a case that fails in SetUp never enters its method.</summary>
+    private readonly ConcurrentDictionary<string, Dictionary<string, string>> _caseNames = new(StringComparer.Ordinal);
 
     public TestRunner(EngineOptions options, string runsDirectory)
     {
@@ -171,15 +177,18 @@ public sealed class TestRunner
             }
 
             var hasTrx = File.Exists(trx);
-            var results = hasTrx ? TrxParser.Parse(trx) : new List<TestResult>();
+            var caseNames = _caseNames.GetOrAdd(project.Name, _ => new Dictionary<string, string>(StringComparer.Ordinal));
+            ReadCaseNames(hitsDirectory, caseNames);
+            var results = hasTrx ? TrxParser.Parse(trx, caseNames) : new List<TestResult>();
             var hits = ReadHits(hitsDirectory);
             var trackerLoaded = Directory.EnumerateFiles(hitsDirectory, "loaded-*.txt").Any();
             Log.Write($"{project.Name}: {results.Count} result(s), coverage for {hits.Count} test(s)"
                       + (trackerLoaded ? string.Empty : " — WARNING: tracker was not loaded in the test host (startup hook / instrumentation)"));
             string? error = null;
-            // Not an error for tests that never gave a result: the framework leaves them out, such as NUnit's [Explicit].
+            // Not an error for tests that never gave a result (the framework leaves them out, such as NUnit's [Explicit]),
+            // or that are only known from an earlier result (they may no longer exist).
             var nothingMatched = process.ExitCode is (0 or ZeroTestsRan)
-                                 && selection != null && selection.All(t => t.Outcome is null or "skipped");
+                                 && selection != null && selection.All(t => t.Outcome is null or "skipped" || !t.Discovered);
             if (results.Count == 0 && !nothingMatched)
             {
                 error = process.ExitCode == 0
@@ -204,6 +213,23 @@ public sealed class TestRunner
         var path = Path.Combine(directory, "greenline.runsettings");
         new XDocument(new XElement("RunSettings", new XElement("RunConfiguration", new XElement("TestCaseFilter", filter)))).Save(path);
         return path;
+    }
+
+    private static void ReadCaseNames(string directory, Dictionary<string, string> caseNames)
+    {
+        foreach (var line in Directory.EnumerateFiles(directory, "names-*.txt").SelectMany(File.ReadLines))
+        {
+            var tab = line.IndexOf('\t');
+            if (tab <= 0) continue;
+            try
+            {
+                caseNames[Encoding.UTF8.GetString(Convert.FromBase64String(line[(tab + 1)..]))] = line[..tab];
+            }
+            catch (FormatException)
+            {
+                // The test host was stopped while writing this line.
+            }
+        }
     }
 
     private static Dictionary<string, HashSet<int>> ReadHits(string directory)
@@ -239,7 +265,9 @@ public static class TrxParser
                || document.Descendants(Ns + "RunInfo").Any(i => (string?)i.Attribute("outcome") == "Error");
     }
 
-    public static List<TestResult> Parse(string path)
+    /// <summary>One result per test method: its cases are grouped.</summary>
+    /// <param name="caseNames">Full name of a renamed case → id of its method.</param>
+    public static List<TestResult> Parse(string path, IReadOnlyDictionary<string, string> caseNames)
     {
         var document = XDocument.Load(path);
         var definitions = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
@@ -250,27 +278,36 @@ public static class TrxParser
             if (id != null && method != null) definitions[id] = method;
         }
 
-        var grouped = new Dictionary<string, List<(string Outcome, double Duration, string? Message, string? Stack, string? Output)>>(StringComparer.Ordinal);
+        var grouped = new Dictionary<string, List<(string Outcome, double Duration, string? Message, string? Stack, string? Output, bool Renamed)>>(StringComparer.Ordinal);
         // Only top-level results: data-driven inner results are aggregated in their parent.
         foreach (var result in document.Descendants(Ns + "UnitTestResult").Where(r => r.Parent?.Name.LocalName != "InnerResults"))
         {
             var testId = (string?)result.Attribute("testId");
             string fullName;
+            var prefix = string.Empty;
             if (testId != null && definitions.TryGetValue(testId, out var method))
             {
                 var className = ((string?)method.Attribute("className") ?? string.Empty).Split(',')[0].Trim();
                 var name = (string?)method.Attribute("name") ?? (string?)result.Attribute("testName") ?? "?";
-                var paren = name.IndexOf('(');
-                if (paren > 0) name = name[..paren];
                 // Some adapters already put the full name in "name".
-                fullName = className.Length > 0 && !name.StartsWith(className + ".", StringComparison.Ordinal)
-                    ? className + "." + name
-                    : name;
+                prefix = className.Length > 0 ? className + "." : string.Empty;
+                fullName = name.StartsWith(prefix, StringComparison.Ordinal) ? name : prefix + name;
             }
             else
             {
                 fullName = (string?)result.Attribute("testName") ?? "?";
-                var paren = fullName.IndexOf('(');
+            }
+
+            // Before removing the arguments: a chosen name can contain parentheses.
+            string? caseName = null;
+            if (caseNames.TryGetValue(fullName, out var testMethod))
+            {
+                caseName = fullName[prefix.Length..];
+                fullName = testMethod;
+            }
+            else
+            {
+                var paren = fullName.IndexOf('(', Math.Min(prefix.Length, fullName.Length));
                 if (paren > 0) fullName = fullName[..paren];
             }
 
@@ -287,11 +324,13 @@ public static class TrxParser
             var output = result.Element(Ns + "Output");
             var errorInfo = output?.Element(Ns + "ErrorInfo");
             var message = errorInfo?.Element(Ns + "Message")?.Value;
+            // The method name alone would not tell which case failed.
+            if (caseName != null && !string.IsNullOrWhiteSpace(message)) message = $"[{caseName}] {message.TrimStart()}";
             var stack = errorInfo?.Element(Ns + "StackTrace")?.Value;
             var stdout = output?.Element(Ns + "StdOut")?.Value;
 
             if (!grouped.TryGetValue(fullName, out var list)) grouped[fullName] = list = new();
-            list.Add((outcome, duration, message, stack, stdout));
+            list.Add((outcome, duration, message, stack, stdout, caseName != null));
         }
 
         return grouped.Select(g =>
@@ -303,7 +342,9 @@ public static class TrxParser
             var message = failures.Count == 0 ? null : string.Join("\n---\n", failures.Select(f => f.Message).Where(m => !string.IsNullOrWhiteSpace(m)));
             var stack = failures.Select(f => f.Stack).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
             var stdout = string.Join("\n", g.Value.Select(r => r.Output).Where(o => !string.IsNullOrWhiteSpace(o)));
-            return new TestResult(g.Key, outcome, g.Value.Sum(r => r.Duration), message, stack, stdout.Length == 0 ? null : stdout);
+            return new TestResult(g.Key, outcome, g.Value.Sum(r => r.Duration), message, stack, stdout.Length == 0 ? null : stdout,
+                new CaseCounts(g.Value.Count(r => r.Outcome == "passed"), failures.Count, g.Value.Count(r => r.Outcome == "skipped")),
+                g.Value.Any(r => r.Renamed));
         }).ToList();
     }
 }

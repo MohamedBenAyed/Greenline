@@ -10,6 +10,8 @@ export interface TestDto {
   file?: string;
   line?: number; // 1-based
   outcome?: Outcome;
+  /** Results of its cases (parameters) in the last run, counted like `dotnet test`. */
+  cases: { passed: number; failed: number; skipped: number };
   durationMs?: number;
   message?: string;
   stack?: string;

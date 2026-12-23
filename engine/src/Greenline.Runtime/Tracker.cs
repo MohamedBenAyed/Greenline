@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 
@@ -14,6 +15,7 @@ namespace Greenline.Runtime
     ///
     /// Hits are APPENDED to $GREENLINE_HITS_DIR/hits-{pid}.txt as "testId\tid,id,id" lines:
     ///   - when a new test starts, every 100 ms, and at process exit.
+    /// The names NUnit gives to renamed cases are written to names-{pid}.txt (see RecordCaseName).
     /// Appending goes to the OS file cache immediately, so nothing is lost if the
     /// test host is killed right after the last test (VSTest does that).
     /// </summary>
@@ -43,6 +45,12 @@ namespace Greenline.Runtime
         private static readonly object FlushGate = new object();
         private static readonly int PointCount;
         private static readonly string? HitsFile;
+        private static readonly string? NamesFile;
+        private static readonly HashSet<string> CaseNames = new HashSet<string>(StringComparer.Ordinal);
+        private static bool _nunitResolved;
+        private static PropertyInfo? _nunitContext;
+        private static PropertyInfo? _nunitTest;
+        private static PropertyInfo? _nunitFullName;
         private static readonly Bucket Global;
         private static volatile Bucket? _lastTest;
         private static volatile bool _dirty;
@@ -62,6 +70,7 @@ namespace Greenline.Runtime
                 Directory.CreateDirectory(dir);
                 var pid = Process.GetCurrentProcess().Id;
                 HitsFile = Path.Combine(dir, "hits-" + pid + ".txt");
+                NamesFile = Path.Combine(dir, "names-" + pid + ".txt");
                 // Lets the engine know the tracker really loaded in the test host.
                 File.WriteAllText(Path.Combine(dir, "loaded-" + pid + ".txt"), AppDomain.CurrentDomain.FriendlyName);
             }
@@ -117,6 +126,53 @@ namespace Greenline.Runtime
 
             CurrentTest.Value = bucket;
             _lastTest = bucket;
+            RecordCaseName(testId);
+        }
+
+        /// <summary>
+        /// NUnit reports a case named with TestName or SetName under that name only: nothing in the results tells which
+        /// method it is. Here both are known, so write "testId\tbase64(name)" for the engine.
+        /// </summary>
+        private static void RecordCaseName(string testId)
+        {
+            if (NamesFile == null) return;
+            try
+            {
+                var name = NUnitTestName();
+                if (string.IsNullOrEmpty(name) || name == testId || name!.StartsWith(testId + "(", StringComparison.Ordinal)) return;
+
+                lock (CaseNames)
+                {
+                    if (!CaseNames.Add(testId + "\t" + name)) return;
+                    File.AppendAllText(NamesFile, testId + "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + "\n");
+                }
+            }
+            catch
+            {
+                // Never break the test run because of coverage.
+            }
+        }
+
+        private static string? NUnitTestName()
+        {
+            if (!_nunitResolved)
+            {
+                // A test is running, so its framework is loaded.
+                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (assembly.GetName().Name != "nunit.framework") continue;
+                    var context = assembly.GetType("NUnit.Framework.TestContext")?.GetProperty("CurrentContext", BindingFlags.Public | BindingFlags.Static);
+                    var test = context?.PropertyType.GetProperty("Test");
+                    _nunitFullName = test?.PropertyType.GetProperty("FullName");
+                    _nunitTest = test;
+                    _nunitContext = context;
+                }
+                _nunitResolved = true;
+            }
+
+            var current = _nunitContext?.GetValue(null);
+            var currentTest = current == null ? null : _nunitTest?.GetValue(current);
+            return currentTest == null ? null : _nunitFullName?.GetValue(currentTest) as string;
         }
 
         private static void Flush()

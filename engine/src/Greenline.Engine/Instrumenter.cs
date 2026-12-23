@@ -116,6 +116,7 @@ public sealed class Instrumenter
                     File = sp?.Document?.Url is { } url ? Paths.Normalize(url) : null,
                     Line = sp?.StartLine,
                     Discovered = true,
+                    HasRenamedCases = MayRenameCases(method),
                 });
             }
 
@@ -339,6 +340,11 @@ public sealed class Instrumenter
         }
         return tests;
     }
+
+    /// <summary>NUnit: [TestCase(TestName = "…")], or a [TestCaseSource] whose cases can call SetName.</summary>
+    private static bool MayRenameCases(MethodDefinition method) => method.CustomAttributes.Any(a =>
+        a.AttributeType.Name == "TestCaseSourceAttribute"
+        || (a.AttributeType.Name == "TestCaseAttribute" && a.Properties.Any(p => p.Name == "TestName")));
 
     private bool IsTestAttribute(TypeReference attributeType)
     {

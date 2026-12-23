@@ -4,6 +4,8 @@ namespace Greenline.Engine;
 
 public sealed record PointInfo(string File, int Line);
 
+public sealed record CaseCounts(int Passed, int Failed, int Skipped);
+
 public sealed class TestInfo
 {
     public required string Id { get; init; }
@@ -18,10 +20,16 @@ public sealed class TestInfo
     public string? Outcome { get; set; }
 
     /// <summary>
-    /// It was part of a complete run, but no result has its name: it runs under another name (NUnit TestName),
-    /// or the framework left it out. Running it again on every save would not change that.
+    /// It was part of a complete run, but no result has its name: the framework left it out.
+    /// Running it again on every save would not change that.
     /// </summary>
     public bool NoResult { get; set; }
+
+    /// <summary>Some of its cases have their own name (NUnit TestName, SetName): a filter on the method would miss them.</summary>
+    public bool HasRenamedCases { get; set; }
+
+    /// <summary>Results of its cases in the last run. A test without parameters has one case.</summary>
+    public CaseCounts Cases { get; set; } = new(0, 0, 0);
 
     public double? DurationMs { get; set; }
     public string? Message { get; set; }
@@ -125,6 +133,7 @@ public sealed class CoverageStore
                 existing.File = test.File;
                 existing.Line = test.Line;
                 existing.Discovered = true;
+                existing.HasRenamedCases |= test.HasRenamedCases;
             }
             else
             {
@@ -187,6 +196,7 @@ public sealed class CoverageStore
             {
                 if (!Tests.TryGetValue(id, out var test)) continue;
                 test.Outcome = "error";
+                test.Cases = new CaseCounts(0, 1, 0);
                 test.Message = run.Error;
                 test.Stack = null;
                 test.DurationMs = null;
@@ -212,6 +222,8 @@ public sealed class CoverageStore
 
             test.Outcome = result.Outcome;
             test.NoResult = false;
+            test.HasRenamedCases |= result.Renamed;
+            test.Cases = result.Cases;
             test.DurationMs = result.DurationMs;
             test.Message = result.Message;
             test.Stack = result.Stack;
@@ -227,8 +239,15 @@ public sealed class CoverageStore
             foreach (var id in requested)
             {
                 if (reported.Contains(id) || !Tests.TryGetValue(id, out var test)) continue;
+                if (!test.Discovered)
+                {
+                    // Only known from an earlier result, and that name no longer exists.
+                    Tests.Remove(id);
+                    Coverage.Remove(id);
+                    continue;
+                }
                 if (test.Outcome == null) test.NoResult = true;
-                // It did execute code, under another name: keep that, to run it again when this code changes.
+                // It did execute code: keep that, to run it again when this code changes.
                 if (run.Hits.TryGetValue(id, out var hits)) Coverage[id] = hits;
             }
         }
