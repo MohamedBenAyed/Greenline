@@ -2,7 +2,7 @@
   "name": "greenline",
   "displayName": "Greenline – Continuous Testing for .NET",
   "description": "Continuous unit testing for .NET in VS Code.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "mohamedbenayed",
   "license": "MIT",
   "icon": "media/icon.png",
