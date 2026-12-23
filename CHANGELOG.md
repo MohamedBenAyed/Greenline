@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 — 2026-12-23
 
 - Status bar verdict ([#16](https://github.com/MohamedBenAyed/Greenline/issues/16)): green when every test passes (colour `greenline.statusBarPassing`), red when a test fails, orange when the build fails or the tests can't run (orange wins over red). The verdict no longer resets during a new run, and red shows as soon as the first failing test project finishes.
 - [SUPPORT.md](https://github.com/MohamedBenAyed/Greenline/blob/main/SUPPORT.md): where to ask questions and how to report a bug ([#4](https://github.com/MohamedBenAyed/Greenline/issues/4)).
