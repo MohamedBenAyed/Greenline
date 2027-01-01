@@ -32,6 +32,8 @@ public sealed class GreenlineEngine : IDisposable
     private bool _autoRun;
     private bool _structureDirty = true;
     private bool _needsBuild = true;
+    /// <summary>True until a build succeeds after the last change to a project or NuGet file.</summary>
+    private bool _needsRestore = true;
     private bool _firstRunDone;
     private ProjectCatalog? _catalog;
     private Task? _loop;
@@ -161,6 +163,7 @@ public sealed class GreenlineEngine : IDisposable
         _pendingChanges.UnionWith(changed);
         if (changed.Any(Paths.IsProjectFile)) _structureDirty = true;
         if (changed.Any(Paths.IsBuildRelevant)) _needsBuild = true;
+        if (changed.Any(Paths.IsRestoreRelevant)) _needsRestore = true;
 
         if (!_needsBuild && !request.Force && request.Ids == null && !request.Initial)
         {
@@ -187,7 +190,8 @@ public sealed class GreenlineEngine : IDisposable
 
         // ---- Build ----------------------------------------------------------------------
         _protocol.Status("building", "Building…");
-        var build = await Builder.BuildAsync(_options, _catalog, ct);
+        _protocol.Log(_needsRestore ? "Building with NuGet restore" : "Building without NuGet restore");
+        var build = await Builder.BuildAsync(_options, _catalog, _needsRestore, ct);
         if (!build.Success)
         {
             _needsBuild = true;
@@ -208,6 +212,7 @@ public sealed class GreenlineEngine : IDisposable
             return;
         }
         _needsBuild = false;
+        _needsRestore = false;
 
         if (_structureDirty || _catalog.TestProjects.Any(p => p.TargetPath == null))
         {

@@ -171,6 +171,14 @@ public static class Paths
     /// <summary>Project structure changed: re-read projects, run everything.</summary>
     public static bool IsProjectFile(string path) => ProjectExtensions.Contains(Path.GetExtension(path));
 
+    private static readonly HashSet<string> RestoreFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "nuget.config", "global.json", "packages.lock.json", "packages.config",
+    };
+
+    /// <summary>Can change the result of the NuGet restore: packages, project references, target frameworks, SDK.</summary>
+    public static bool IsRestoreRelevant(string path) => IsProjectFile(path) || RestoreFiles.Contains(Path.GetFileName(path));
+
     /// <summary>Anything that can change the build output.</summary>
     public static bool IsBuildRelevant(string path) =>
         IsCode(path) || IsProjectFile(path) || OtherBuildExtensions.Contains(Path.GetExtension(path))
