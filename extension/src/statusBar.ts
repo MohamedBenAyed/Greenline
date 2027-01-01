@@ -10,6 +10,8 @@ export class StatusBar implements vscode.Disposable {
   private message = '';
   /** Last verdict: stays visible while a new cycle runs, until a new result replaces it. */
   private verdict: Verdict = 'none';
+  /** Verdict before the current cycle, to come back to if it is cancelled. */
+  private verdictBefore: Verdict = 'none';
   /** The current cycle built successfully (tests are instrumented or running). */
   private buildOk = false;
   /** Orange was set during the current cycle: a failing test must not turn it red. */
@@ -27,6 +29,7 @@ export class StatusBar implements vscode.Disposable {
     this.message = status.message ?? '';
     switch (status.state) {
       case 'syncing':
+        this.verdictBefore = this.verdict;
         this.buildOk = false;
         this.brokenThisCycle = false;
         break;
@@ -62,6 +65,14 @@ export class StatusBar implements vscode.Disposable {
     this.render();
   }
 
+  /** The cycle was stopped by a new save: forget what it already reported. */
+  cycleCancelled(): void {
+    this.verdict = this.verdictBefore;
+    this.buildOk = false;
+    this.brokenThisCycle = false;
+    this.render();
+  }
+
   /** A test run ended and the model holds its results. */
   runFinished(): void {
     if (!this.brokenThisCycle) {
@@ -78,6 +89,7 @@ export class StatusBar implements vscode.Disposable {
 
   resetVerdict(): void {
     this.verdict = 'none';
+    this.verdictBefore = 'none';
     this.buildOk = false;
     this.brokenThisCycle = false;
     this.render();

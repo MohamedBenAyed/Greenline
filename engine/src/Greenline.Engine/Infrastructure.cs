@@ -278,6 +278,8 @@ public static class ProcessRunner
             await exited.Task.ConfigureAwait(false);
         }
 
+        ct.ThrowIfCancellationRequested();
+
         // Child processes (MSBuild nodes, compiler server) may keep the pipes open: don't wait forever.
         await Task.WhenAny(Task.WhenAll(stdoutDone.Task, stderrDone.Task), Task.Delay(1500)).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
