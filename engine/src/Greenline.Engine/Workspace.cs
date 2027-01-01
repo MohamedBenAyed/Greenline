@@ -521,7 +521,14 @@ public static class Builder
         @"^\s*(?<file>[^\r\n]+?)\((?<line>\d+),(?<col>\d+)(?:,\d+,\d+)?\)\s*:\s*error\s+(?<code>[A-Za-z]+\d+)\s*:\s*(?<msg>.+?)(?:\s+\[[^\]]+\])?\s*$",
         RegexOptions.Multiline | RegexOptions.Compiled);
 
-    public static async Task<BuildResult> BuildAsync(EngineOptions options, ProjectCatalog catalog, CancellationToken ct)
+    /// <summary>Errors that a NuGet restore can fix: SDK, NuGet and MSBuild errors, not compiler errors.</summary>
+    private static readonly Regex RestoreErrorPattern = new(@"\berror\s+(NETSDK|NU|MSB)\d+", RegexOptions.Compiled);
+
+    /// <param name="restore">
+    /// False skips the NuGet restore, a large part of a small build. If the build then fails in a way a restore
+    /// can fix (e.g. the NuGet cache was cleared), it is done again with the restore.
+    /// </param>
+    public static async Task<BuildResult> BuildAsync(EngineOptions options, ProjectCatalog catalog, bool restore, CancellationToken ct)
     {
         var targets = catalog.SolutionPath != null
             ? new List<string> { catalog.SolutionPath }
@@ -532,9 +539,12 @@ public static class Builder
         var success = true;
         foreach (var target in targets)
         {
-            var result = await ProcessRunner.RunAsync(options.DotnetPath,
-                new[] { "build", target, "--nologo", "-v:q", "-clp:NoSummary", "-p:GenerateFullPaths=true" },
-                Path.GetDirectoryName(target)!, null, ct);
+            var result = await RunBuildAsync(options, target, restore, ct);
+            if (result.ExitCode != 0 && !restore && RestoreErrorPattern.IsMatch(result.Output))
+            {
+                Log.Write("The build without NuGet restore failed: building again with the restore.");
+                result = await RunBuildAsync(options, target, restore: true, ct);
+            }
             if (result.ExitCode == 0) continue;
 
             success = false;
@@ -548,5 +558,12 @@ public static class Builder
         }
 
         return new BuildResult(success, errors.Distinct().ToList(), tail.ToString());
+    }
+
+    private static Task<ProcessResult> RunBuildAsync(EngineOptions options, string target, bool restore, CancellationToken ct)
+    {
+        var arguments = new List<string> { "build", target, "--nologo", "-v:q", "-clp:NoSummary", "-p:GenerateFullPaths=true" };
+        if (!restore) arguments.Add("--no-restore");
+        return ProcessRunner.RunAsync(options.DotnetPath, arguments, Path.GetDirectoryName(target)!, null, ct);
     }
 }
