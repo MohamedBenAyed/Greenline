@@ -249,6 +249,10 @@ export function activate(context: vscode.ExtensionContext): GreenlineTestApi | u
       case 'runStarted':
         tree.markRunning(message.ids);
         break;
+      case 'cycleCancelled':
+        status.cycleCancelled();
+        tree.endRun('Cancelled: files were saved during the run');
+        break;
       case 'testsFailed':
         status.testsFailed(message);
         output.appendLine(
@@ -461,6 +465,8 @@ function describe(message: EngineMessage): string {
       return `[buildFailed] ${message.output}`;
     case 'state':
       return `[state] ${message.tests.length} tests, ${message.ranIds.length} ran, ${message.coverage.files.length} files covered`;
+    case 'cycleCancelled':
+      return '[cycleCancelled]';
     default:
       return `[${message.type}] ${message.ids.length} tests`;
   }

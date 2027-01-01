@@ -4,7 +4,7 @@ using Greenline.Engine;
 
 // The VS Code extension talks to this process with one JSON object per line:
 //   stdin  : commands  (init, changed, runAll, runTests, setAutoRun, shutdown)
-//   stdout : events    (status, log, state, runStarted, buildFailed)
+//   stdout : events    (status, log, state, runStarted, buildFailed, cycleCancelled...)
 //   stderr : free-form diagnostics (shown in the "Greenline" output channel)
 
 var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

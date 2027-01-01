@@ -346,6 +346,7 @@ public sealed class ProjectCatalog
         "TUnit", "Microsoft.Testing.Platform",
     };
 
+    public required string Root { get; init; }
     public string? SolutionPath { get; private init; }
     public List<ProjectInfo> Projects { get; private init; } = new();
     public IEnumerable<ProjectInfo> TestProjects => Projects.Where(p => p.IsTest);
@@ -383,6 +384,7 @@ public sealed class ProjectCatalog
 
         return new ProjectCatalog
         {
+            Root = root,
             SolutionPath = solution,
             Projects = projects,
             AssemblyNames = new HashSet<string>(projects.Select(p => p.AssemblyName), StringComparer.OrdinalIgnoreCase),
@@ -524,11 +526,46 @@ public static class Builder
     /// <summary>Errors that a NuGet restore can fix: SDK, NuGet and MSBuild errors, not compiler errors.</summary>
     private static readonly Regex RestoreErrorPattern = new(@"\berror\s+(NETSDK|NU|MSB)\d+", RegexOptions.Compiled);
 
+    /// <summary>
+    /// Errors seen when processes of a cancelled build are still finishing: output file in use, or not readable yet.
+    /// </summary>
+    private static readonly Regex CancelledBuildErrorPattern = new(@"\berror\s+(CS2012|CS0009|MSB3021|MSB3026|MSB3027|MSB3491)\b", RegexOptions.Compiled);
+
+    private static readonly TimeSpan CancelledBuildDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>A file a killed process was writing has a date just before the kill.</summary>
+    private static readonly TimeSpan UnfinishedOutputAge = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// A compiler killed while writing can leave a truncated assembly that looks up to date to MSBuild.
+    /// Deletes the intermediate assemblies written around the cancellation, so that they are compiled again.
+    /// </summary>
+    public static void DeleteUnfinishedOutputs(ProjectCatalog catalog, DateTime cancelledAt)
+    {
+        var directories = catalog.Projects
+            .Select(p => Path.Combine(Path.GetDirectoryName(p.Path)!, "obj"))
+            .Append(Path.Combine(catalog.Root, "artifacts", "obj"))
+            .Distinct(Paths.Comparer)
+            .Where(Directory.Exists);
+        foreach (var file in directories.SelectMany(d => Directory.EnumerateFiles(d, "*.dll", SearchOption.AllDirectories)).ToList())
+        {
+            try
+            {
+                if (File.GetLastWriteTimeUtc(file) >= cancelledAt - UnfinishedOutputAge) File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Write($"Could not delete {file}: {ex.Message}");
+            }
+        }
+    }
+
     /// <param name="restore">
     /// False skips the NuGet restore, a large part of a small build. If the build then fails in a way a restore
     /// can fix (e.g. the NuGet cache was cleared), it is done again with the restore.
     /// </param>
-    public static async Task<BuildResult> BuildAsync(EngineOptions options, ProjectCatalog catalog, bool restore, CancellationToken ct)
+    /// <param name="afterCancel">The previous build may have been killed: try again if its processes are in the way.</param>
+    public static async Task<BuildResult> BuildAsync(EngineOptions options, ProjectCatalog catalog, bool restore, bool afterCancel, CancellationToken ct)
     {
         var targets = catalog.SolutionPath != null
             ? new List<string> { catalog.SolutionPath }
@@ -540,6 +577,12 @@ public static class Builder
         foreach (var target in targets)
         {
             var result = await RunBuildAsync(options, target, restore, ct);
+            if (result.ExitCode != 0 && afterCancel && CancelledBuildErrorPattern.IsMatch(result.Output))
+            {
+                Log.Write("Files of the cancelled build are still in use: building again.");
+                await Task.Delay(CancelledBuildDelay, ct);
+                result = await RunBuildAsync(options, target, restore, ct);
+            }
             if (result.ExitCode != 0 && !restore && RestoreErrorPattern.IsMatch(result.Output))
             {
                 Log.Write("The build without NuGet restore failed: building again with the restore.");

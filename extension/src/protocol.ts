@@ -60,6 +60,11 @@ export interface TestsFailedMessage {
   error?: string;
 }
 
+/** Files were saved during the cycle: it was stopped without results, and a new one starts. */
+export interface CycleCancelledMessage {
+  type: 'cycleCancelled';
+}
+
 export interface ProblemMessage {
   type: 'problem';
   code: 'noTestProject' | 'sdkMissing' | 'unsupportedProject' | 'trxMissing';
@@ -72,7 +77,7 @@ export interface LogMessage {
   message: string;
 }
 
-export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | TestsFailedMessage | LogMessage | ProblemMessage;
+export type EngineMessage = StateMessage | StatusMessage | BuildFailedMessage | RunStartedMessage | TestsFailedMessage | CycleCancelledMessage | LogMessage | ProblemMessage;
 
 export type ClientMessage =
   | {

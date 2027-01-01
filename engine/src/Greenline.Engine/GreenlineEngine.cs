@@ -3,6 +3,7 @@ namespace Greenline.Engine;
 /// <summary>
 /// The continuous-testing loop:
 ///   change → sync shadow copy → build → instrument → pick tests → run (parallel) → report
+/// A save during a cycle cancels it: a new one starts with the changes of both.
 /// </summary>
 public sealed class GreenlineEngine : IDisposable
 {
@@ -35,8 +36,13 @@ public sealed class GreenlineEngine : IDisposable
     /// <summary>True until a build succeeds after the last change to a project or NuGet file.</summary>
     private bool _needsRestore = true;
     private bool _firstRunDone;
+    /// <summary>When the first cycle since the last successful build was cancelled, if any.</summary>
+    private DateTime? _cancelledAt;
     private ProjectCatalog? _catalog;
     private Task? _loop;
+    /// <summary>The running cycle, null between cycles. Guarded by <see cref="_gate"/>.</summary>
+    private CancellationTokenSource? _cycle;
+    private Task _cancelling = Task.CompletedTask;
 
     public GreenlineEngine(EngineOptions options, Protocol protocol)
     {
@@ -83,6 +89,8 @@ public sealed class GreenlineEngine : IDisposable
         {
             _pending.Changed = true;
             if (!_autoRun) return; // remembered, picked up on resume
+            // Its results would already be out of date. Killing processes takes time: not on this thread.
+            if (_cycle is { IsCancellationRequested: false }) _cancelling = _cycle.CancelAsync();
         }
         _signal.Release();
     }
@@ -130,8 +138,10 @@ public sealed class GreenlineEngine : IDisposable
 
             Request request;
             bool autoRun;
+            var cycle = CancellationTokenSource.CreateLinkedTokenSource(token);
             lock (_gate)
             {
+                _cycle = cycle;
                 request = _pending;
                 _pending = new Request();
                 autoRun = _autoRun;
@@ -139,18 +149,52 @@ public sealed class GreenlineEngine : IDisposable
 
             try
             {
-                await RunCycleAsync(request, autoRun, token);
+                await RunCycleAsync(request, autoRun, cycle.Token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return;
+            }
+            catch (OperationCanceledException) when (cycle.IsCancellationRequested)
+            {
+                Resume(request);
             }
             catch (Exception ex)
             {
                 Log.Write(ex.ToString());
                 _protocol.Status("error", ex.Message);
             }
+            finally
+            {
+                Task cancelling;
+                lock (_gate)
+                {
+                    _cycle = null;
+                    cancelling = _cancelling;
+                }
+                await cancelling;
+                cycle.Dispose();
+            }
         }
+    }
+
+    /// <summary>
+    /// Gives what a cancelled cycle had to do to the next one, which the save that cancelled it has already requested.
+    /// Its changed files are still in <see cref="_pendingChanges"/>: they are only cleared when a run ends.
+    /// </summary>
+    private void Resume(Request cancelled)
+    {
+        _cancelledAt ??= DateTime.UtcNow;
+        _needsBuild = true;
+        lock (_gate)
+        {
+            _pending.Initial |= cancelled.Initial;
+            _pending.Force |= cancelled.Force;
+            _pending.Changed |= cancelled.Changed;
+            if (cancelled.Ids != null) (_pending.Ids ??= new HashSet<string>(StringComparer.Ordinal)).UnionWith(cancelled.Ids);
+        }
+        _protocol.Log("Files saved: current cycle cancelled, starting again");
+        _protocol.Send(new { type = "cycleCancelled" });
     }
 
     private async Task RunCycleAsync(Request request, bool autoRun, CancellationToken ct)
@@ -191,7 +235,8 @@ public sealed class GreenlineEngine : IDisposable
         // ---- Build ----------------------------------------------------------------------
         _protocol.Status("building", "Building…");
         _protocol.Log(_needsRestore ? "Building with NuGet restore" : "Building without NuGet restore");
-        var build = await Builder.BuildAsync(_options, _catalog, _needsRestore, ct);
+        if (_cancelledAt is { } cancelledAt) Builder.DeleteUnfinishedOutputs(_catalog, cancelledAt);
+        var build = await Builder.BuildAsync(_options, _catalog, _needsRestore, afterCancel: _cancelledAt != null, ct);
         if (!build.Success)
         {
             _needsBuild = true;
@@ -213,6 +258,7 @@ public sealed class GreenlineEngine : IDisposable
         }
         _needsBuild = false;
         _needsRestore = false;
+        _cancelledAt = null;
 
         if (_structureDirty || _catalog.TestProjects.Any(p => p.TargetPath == null))
         {
@@ -238,6 +284,7 @@ public sealed class GreenlineEngine : IDisposable
             var tests = await Task.Run(() => _instrumenter.ProcessOutputDirectory(project, _catalog.AssemblyNames, active), ct);
             _store.UpdateDiscovery(project.Name, tests);
         }
+        ct.ThrowIfCancellationRequested();
         _store.ActivePoints = active;
         _store.Save();
         SendState(Array.Empty<string>());
@@ -302,6 +349,7 @@ public sealed class GreenlineEngine : IDisposable
             }
         }));
 
+        ct.ThrowIfCancellationRequested();
         var ran = new List<string>();
         foreach (var output in outputs) ran.AddRange(_store.ApplyRun(output));
 
