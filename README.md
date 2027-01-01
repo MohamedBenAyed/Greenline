@@ -74,6 +74,9 @@ Greenline builds and runs the code of the opened folder, so only use it on code 
 - No .NET Framework test projects (Greenline says so when it finds one).
 - Microsoft.Testing.Platform projects need the `Microsoft.Testing.Extensions.TrxReport` package (included by MSTest.Sdk). Without the VSTest bridge (MSTest, NUnit), Greenline reruns the whole project instead of only the impacted tests. TUnit is not tested yet.
 - No debugging: use C# Dev Kit for that.
+- Builds that need the `.git` folder (GitVersion, Nerdbank.GitVersioning) fail: the shadow copy doesn't include it.
+- Multi-root workspaces: only the first folder is used.
+- Tests inherited from an abstract class aren't linked to their source.
 
 ## Support
 
